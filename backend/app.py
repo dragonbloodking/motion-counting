@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -21,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth import create_access_token, decode_access_token, verify_password
 from backend.crud import (
+    create_history,
     create_user,
     delete_user,
     get_user,
@@ -30,7 +32,15 @@ from backend.crud import (
 )
 from backend.db import Base, SessionLocal, engine
 from backend.models import User
-from backend.schemas import LoginRequest, TokenResponse, UserCreate, UserOut, UserUpdate
+from backend.schemas import (
+    HistoryOut,
+    HistorySummary,
+    LoginRequest,
+    TokenResponse,
+    UserCreate,
+    UserOut,
+    UserUpdate,
+)
 from my_yolo_interface import yolo_workouts
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -112,6 +122,7 @@ class SessionState:
     last_count: int = 0
     created_at: float = field(default_factory=time.time)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    last_logged_count: Optional[int] = None
 
 
 class SessionStore:
@@ -170,6 +181,16 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=403, detail="User disabled")
     token = create_access_token(subject=user.username, role=user.role)
     return {"access_token": token, "token_type": "bearer", "user": UserOut.model_validate(user)}
+
+
+@app.post("/api/auth/register", response_model=UserOut)
+def register(payload: UserCreate, db: Session = Depends(get_db)):
+    if get_user_by_username(db, payload.username):
+        raise HTTPException(status_code=400, detail="Username already exists")
+    if payload.role != "user":
+        payload.role = "user"
+    payload.is_active = True
+    return create_user(db, payload)
 
 
 @app.get("/api/me", response_model=UserOut)
@@ -267,7 +288,9 @@ def reset_session_count(session_id: str, _: User = Depends(get_current_user)):
 async def infer_frame(
     session_id: str = Form(...),
     image: UploadFile = File(...),
-    _: User = Depends(get_current_user),
+    source: str = Form("stream"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     state = store.get(session_id)
     raw = await image.read()
@@ -287,6 +310,18 @@ async def infer_frame(
             display_count = state.last_count - state.count_offset
         else:
             display_count = None
+        if count is not None and count != state.last_logged_count:
+            create_history(
+                db,
+                user_id=user.id,
+                motion_type=state.motion_type,
+                model_name=state.model_name,
+                angle=angle,
+                count=int(count),
+                stage=stage,
+                source=source,
+            )
+            state.last_logged_count = int(count)
 
     payload = {
         "angle": angle,
@@ -302,7 +337,9 @@ async def infer_frame(
 async def process_video(
     session_id: str = Form(...),
     video: UploadFile = File(...),
-    _: User = Depends(get_current_user),
+    source: str = Form("offline"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     state = store.get(session_id)
     suffix = Path(video.filename or "upload.mp4").suffix or ".mp4"
@@ -350,6 +387,18 @@ async def process_video(
     cap.release()
     writer.release()
 
+    if last_count is not None:
+        create_history(
+            db,
+            user_id=user.id,
+            motion_type=state.motion_type,
+            model_name=state.model_name,
+            angle=last_angle,
+            count=last_count,
+            stage=last_stage,
+            source=source,
+        )
+
     return {
         "output_video": f"/runs/{output_path.name}",
         "last_angle": last_angle,
@@ -359,9 +408,41 @@ async def process_video(
     }
 
 
+@app.get("/api/history", response_model=list[HistoryOut])
+def history_list(
+    limit: int = 100,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    limit = min(max(limit, 1), 500)
+    return list_history(db, user, limit=limit)
+
+
+@app.get("/api/history/summary", response_model=HistorySummary)
+def history_summary(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    records = list_history(db, user, limit=500)
+    daily = {}
+    by_motion = {}
+    for item in records:
+        day = item.created_at.strftime("%Y-%m-%d")
+        daily[day] = daily.get(day, 0) + 1
+        by_motion[item.motion_type] = by_motion.get(item.motion_type, 0) + 1
+    daily_list = [{"date": k, "total": v} for k, v in sorted(daily.items())]
+    motion_list = [{"motion_type": k, "total": v} for k, v in sorted(by_motion.items())]
+    return {"daily": daily_list, "by_motion": motion_list}
+
+
 @app.get("/")
 def index():
     return FileResponse(FRONTEND_DIR / "index.html")
+
+
+@app.get("/app")
+def app_page():
+    return FileResponse(FRONTEND_DIR / "app.html")
 
 
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

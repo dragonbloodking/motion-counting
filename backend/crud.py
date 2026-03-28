@@ -3,7 +3,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from backend.auth import get_password_hash
-from backend.models import User
+from backend.models import User, WorkoutHistory
 from backend.schemas import UserCreate, UserUpdate
 
 
@@ -48,5 +48,38 @@ def update_user(db: Session, user: User, payload: UserUpdate) -> User:
 
 
 def delete_user(db: Session, user: User) -> None:
+    db.query(WorkoutHistory).filter(WorkoutHistory.user_id == user.id).delete()
     db.delete(user)
     db.commit()
+
+
+def create_history(
+    db: Session,
+    user_id: int,
+    motion_type: str,
+    model_name: str,
+    angle: float | None,
+    count: int | None,
+    stage: str | None,
+    source: str,
+) -> WorkoutHistory:
+    record = WorkoutHistory(
+        user_id=user_id,
+        motion_type=motion_type,
+        model_name=model_name,
+        angle=angle,
+        count=count,
+        stage=stage,
+        source=source,
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+def list_history(db: Session, user: User, limit: int = 100):
+    query = db.query(WorkoutHistory).order_by(WorkoutHistory.created_at.desc())
+    if user.role != "admin":
+        query = query.filter(WorkoutHistory.user_id == user.id)
+    return query.limit(limit).all()

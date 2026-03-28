@@ -41,4 +41,34 @@ class UserOut(UserBase):
         from_attributes = True
 
 
+class HistoryOut(BaseModel):
+    id: int
+    user_id: int
+    motion_type: str
+    model_name: str
+    angle: Optional[float] = None
+    count: Optional[int] = None
+    stage: Optional[str] = None
+    source: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class DailyCount(BaseModel):
+    date: str
+    total: int
+
+
+class MotionCount(BaseModel):
+    motion_type: str
+    total: int
+
+
+class HistorySummary(BaseModel):
+    daily: list[DailyCount]
+    by_motion: list[MotionCount]
+
+
 TokenResponse.model_rebuild()

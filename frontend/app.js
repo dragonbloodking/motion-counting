@@ -20,14 +20,14 @@ const logBody = document.getElementById("log");
 const canvas = document.getElementById("capture-canvas");
 const ctx = canvas.getContext("2d");
 
-const loginUsername = document.getElementById("login-username");
-const loginPassword = document.getElementById("login-password");
-const btnLogin = document.getElementById("btn-login");
+const userPill = document.getElementById("user-pill");
 const btnLogout = document.getElementById("btn-logout");
-const loginInfo = document.getElementById("login-info");
+const tabButtons = document.querySelectorAll(".tab-btn");
+const tabContents = document.querySelectorAll(".tab-content");
+const usersTabButton = document.getElementById("tab-users-btn");
 
-const userBlock = document.getElementById("user-block");
 const userList = document.getElementById("user-list");
+const userMessage = document.getElementById("user-message");
 const userIdInput = document.getElementById("user-id");
 const userUsername = document.getElementById("user-username");
 const userFullname = document.getElementById("user-fullname");
@@ -36,6 +36,10 @@ const userPassword = document.getElementById("user-password");
 const userActive = document.getElementById("user-active");
 const btnUserSave = document.getElementById("btn-user-save");
 const btnUserClear = document.getElementById("btn-user-clear");
+
+const chartDaily = document.getElementById("chart-daily");
+const chartMotion = document.getElementById("chart-motion");
+const historyTable = document.getElementById("history-table");
 
 let sessionId = null;
 let stream = null;
@@ -58,6 +62,12 @@ const setStatus = (text, tone = "ok") => {
   statusEl.style.color = tone === "error" ? "#f3b562" : "var(--accent)";
 };
 
+const setUserMessage = (text, tone = "ok") => {
+  if (!userMessage) return;
+  userMessage.textContent = text;
+  userMessage.style.color = tone === "error" ? "#f3b562" : "var(--muted)";
+};
+
 const apiFetch = async (url, options = {}) => {
   const opts = { ...options };
   opts.headers = opts.headers ? { ...opts.headers } : {};
@@ -66,9 +76,21 @@ const apiFetch = async (url, options = {}) => {
   }
   const res = await fetch(url, opts);
   if (res.status === 401) {
-    setLoggedOut();
+    localStorage.removeItem("authToken");
+    window.location.href = "/";
   }
   return res;
+};
+
+const showTab = (name) => {
+  tabButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === name));
+  tabContents.forEach((tab) => tab.classList.toggle("active", tab.id === `tab-${name}`));
+  if (name === "history") {
+    loadHistory();
+  }
+  if (name === "users" && currentUser?.role === "admin") {
+    loadUsers();
+  }
 };
 
 const setOutputMode = (mode) => {
@@ -96,43 +118,6 @@ const setInputMode = (active) => {
     inputVideo.classList.remove("active");
     inputPlaceholder.style.display = "block";
   }
-};
-
-const setControlsEnabled = (enabled) => {
-  modelSelect.disabled = !enabled;
-  motionSelect.disabled = !enabled;
-  btnConnect.disabled = !enabled;
-  btnCamera.disabled = !enabled;
-  btnStop.disabled = !enabled;
-  btnOffline.disabled = !enabled;
-  btnReset.disabled = !enabled;
-  videoFileInput.disabled = !enabled;
-};
-
-const setLoggedIn = async (user) => {
-  currentUser = user;
-  loginInfo.textContent = `已登录：${user.username} (${user.role})`;
-  setStatus("已登录");
-  setControlsEnabled(true);
-  if (user.role === "admin") {
-    userBlock.classList.remove("hidden");
-    await loadUsers();
-  } else {
-    userBlock.classList.add("hidden");
-  }
-  await fetchOptions();
-};
-
-const setLoggedOut = () => {
-  authToken = null;
-  currentUser = null;
-  localStorage.removeItem("authToken");
-  loginInfo.textContent = "未登录";
-  setStatus("未登录", "error");
-  setControlsEnabled(false);
-  userBlock.classList.add("hidden");
-  sessionId = null;
-  stopAll();
 };
 
 const fetchOptions = async () => {
@@ -232,6 +217,7 @@ const captureFrame = async () => {
 
   const form = new FormData();
   form.append("session_id", sessionId);
+  form.append("source", lastSource);
   form.append("image", blob, "frame.jpg");
 
   try {
@@ -266,10 +252,12 @@ const loadUsers = async () => {
   if (!currentUser || currentUser.role !== "admin") return;
   const res = await apiFetch("/api/users");
   if (!res.ok) {
+    setUserMessage("用户列表加载失败", "error");
     return;
   }
   const users = await res.json();
   userList.innerHTML = "";
+  setUserMessage("用户列表已更新");
   users.forEach((user) => {
     const row = document.createElement("div");
     row.className = "user-row";
@@ -333,12 +321,12 @@ const saveUser = async () => {
   const password = userPassword.value.trim();
 
   if (!payload.username) {
-    log("用户名不能为空");
+    setUserMessage("用户名不能为空", "error");
     return;
   }
 
   if (!userIdInput.value && !password) {
-    log("新增用户需要设置密码");
+    setUserMessage("新增用户需要设置密码", "error");
     return;
   }
 
@@ -354,10 +342,10 @@ const saveUser = async () => {
     });
     if (!res.ok) {
       const err = await res.json();
-      log(err.detail || "更新失败");
+      setUserMessage(err.detail || "更新失败", "error");
       return;
     }
-    log("用户已更新");
+    setUserMessage("用户已更新");
   } else {
     const res = await apiFetch("/api/users", {
       method: "POST",
@@ -366,10 +354,10 @@ const saveUser = async () => {
     });
     if (!res.ok) {
       const err = await res.json();
-      log(err.detail || "创建失败");
+      setUserMessage(err.detail || "创建失败", "error");
       return;
     }
-    log("用户已创建");
+    setUserMessage("用户已创建");
   }
 
   clearUserForm();
@@ -381,11 +369,81 @@ const deleteUser = async (id) => {
   const res = await apiFetch(`/api/users/${id}`, { method: "DELETE" });
   if (!res.ok) {
     const err = await res.json();
-    log(err.detail || "删除失败");
+    setUserMessage(err.detail || "删除失败", "error");
     return;
   }
-  log("用户已删除");
+  setUserMessage("用户已删除");
   await loadUsers();
+};
+
+const renderBars = (container, labels, values) => {
+  container.innerHTML = "";
+  if (values.length === 0) {
+    container.textContent = "暂无数据";
+    return;
+  }
+  const max = Math.max(...values, 1);
+  labels.forEach((label, idx) => {
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.style.height = `${Math.max((values[idx] / max) * 100, 5)}%`;
+    const text = document.createElement("span");
+    text.textContent = label;
+    bar.appendChild(text);
+    container.appendChild(bar);
+  });
+};
+
+const renderHistoryTable = (items) => {
+  historyTable.innerHTML = "";
+  const header = document.createElement("div");
+  header.className = "table-row header";
+  ["时间", "项目", "模型", "计数", "阶段", "来源"].forEach((label) => {
+    const cell = document.createElement("div");
+    cell.textContent = label;
+    header.appendChild(cell);
+  });
+  historyTable.appendChild(header);
+
+  items.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "table-row";
+    const time = new Date(item.created_at).toLocaleString();
+    [
+      time,
+      item.motion_type,
+      item.model_name,
+      item.count ?? "-",
+      item.stage ?? "-",
+      item.source || "-",
+    ].forEach((value) => {
+      const cell = document.createElement("div");
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+    historyTable.appendChild(row);
+  });
+};
+
+const loadHistory = async () => {
+  const [listRes, summaryRes] = await Promise.all([
+    apiFetch("/api/history?limit=50"),
+    apiFetch("/api/history/summary"),
+  ]);
+  if (listRes.ok) {
+    const list = await listRes.json();
+    renderHistoryTable(list);
+  }
+  if (summaryRes.ok) {
+    const summary = await summaryRes.json();
+    const dailyLabels = summary.daily.map((item) => item.date.slice(5));
+    const dailyValues = summary.daily.map((item) => item.total);
+    renderBars(chartDaily, dailyLabels, dailyValues);
+
+    const motionLabels = summary.by_motion.map((item) => item.motion_type);
+    const motionValues = summary.by_motion.map((item) => item.total);
+    renderBars(chartMotion, motionLabels, motionValues);
+  }
 };
 
 btnConnect.addEventListener("click", async () => {
@@ -405,7 +463,7 @@ btnCamera.addEventListener("click", async () => {
     await inputVideo.play();
     setInputMode(true);
     inputSource.textContent = "摄像头";
-    lastSource = "摄像头";
+    lastSource = "camera";
     setOutputMode("image");
     startFrameLoop();
     log("摄像头已启动");
@@ -435,7 +493,7 @@ videoFileInput.addEventListener("change", async (event) => {
   await inputVideo.play();
   setInputMode(true);
   inputSource.textContent = "本地视频";
-  lastSource = "本地视频";
+  lastSource = "video";
   setOutputMode("image");
   startFrameLoop();
   log(`加载视频: ${file.name}`);
@@ -451,6 +509,7 @@ btnOffline.addEventListener("click", async () => {
     await ensureSession();
     const form = new FormData();
     form.append("session_id", sessionId);
+    form.append("source", "offline");
     form.append("video", file, file.name);
     setStatus("离线处理中...");
     const res = await apiFetch("/api/process_video", { method: "POST", body: form });
@@ -477,35 +536,9 @@ btnOffline.addEventListener("click", async () => {
   }
 });
 
-btnLogin.addEventListener("click", async () => {
-  const username = loginUsername.value.trim();
-  const password = loginPassword.value.trim();
-  if (!username || !password) {
-    log("请输入用户名和密码");
-    return;
-  }
-  const res = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
-  });
-  if (!res.ok) {
-    const err = await res.json();
-    setStatus("登录失败", "error");
-    log(err.detail || "登录失败");
-    return;
-  }
-  const data = await res.json();
-  authToken = data.access_token;
-  localStorage.setItem("authToken", authToken);
-  loginPassword.value = "";
-  await setLoggedIn(data.user);
-  log("登录成功");
-});
-
 btnLogout.addEventListener("click", () => {
-  setLoggedOut();
-  log("已退出登录");
+  localStorage.removeItem("authToken");
+  window.location.href = "/";
 });
 
 btnUserSave.addEventListener("click", async () => {
@@ -514,6 +547,11 @@ btnUserSave.addEventListener("click", async () => {
 
 btnUserClear.addEventListener("click", () => {
   clearUserForm();
+  setUserMessage("已清空表单");
+});
+
+tabButtons.forEach((btn) => {
+  btn.addEventListener("click", () => showTab(btn.dataset.tab));
 });
 
 modelSelect.addEventListener("change", () => {
@@ -527,18 +565,25 @@ motionSelect.addEventListener("change", () => {
 });
 
 window.addEventListener("load", async () => {
+  if (!authToken) {
+    window.location.href = "/";
+    return;
+  }
+  const res = await apiFetch("/api/me");
+  if (!res.ok) {
+    window.location.href = "/";
+    return;
+  }
+  currentUser = await res.json();
+  userPill.textContent = `${currentUser.username} (${currentUser.role})`;
+  if (currentUser.role === "admin") {
+    usersTabButton.classList.remove("hidden");
+  } else {
+    usersTabButton.classList.add("hidden");
+  }
+  await fetchOptions();
   setInputMode(false);
   setOutputMode("none");
   inputSource.textContent = lastSource;
-  setControlsEnabled(false);
-  userBlock.classList.add("hidden");
-  if (authToken) {
-    const res = await apiFetch("/api/me");
-    if (res.ok) {
-      const user = await res.json();
-      await setLoggedIn(user);
-    } else {
-      setLoggedOut();
-    }
-  }
+  showTab("detect");
 });

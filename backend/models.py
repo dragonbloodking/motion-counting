@@ -1,6 +1,7 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy.orm import relationship
 
 from backend.db import Base
 
@@ -15,3 +16,21 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     hashed_password = Column(String(256), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    histories = relationship("WorkoutHistory", back_populates="user")
+
+
+class WorkoutHistory(Base):
+    __tablename__ = "workout_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    motion_type = Column(String(64), nullable=False)
+    model_name = Column(String(32), nullable=False)
+    angle = Column(Float, nullable=True)
+    count = Column(Integer, nullable=True)
+    stage = Column(String(32), nullable=True)
+    source = Column(String(32), nullable=False, default="stream")
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="histories")

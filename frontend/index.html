@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
@@ -7,130 +7,43 @@
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
-    <div class="app">
-      <header class="topbar">
-        <div class="brand">
-          <div class="brand-title">运动项目姿态估计识别计数系统</div>
-          <div class="brand-subtitle">YOLO11 Pose + AIGym · Web 控制台</div>
+    <div class="shell">
+      <section id="auth-view" class="auth-view">
+        <div class="auth-left">
+          <div class="brand">
+            <div class="brand-title">运动项目姿态估计识别计数系统</div>
+            <div class="brand-subtitle">基于深度学习的姿态估计与运动计数</div>
+          </div>
+          <div class="auth-copy">
+            <p>统一管理：模型推理、用户权限与历史数据分析。</p>
+            <p>推荐使用管理员账号初始化系统，再创建普通用户。</p>
+          </div>
+          <div class="auth-foot">YOLO11 Pose · AIGym · FastAPI</div>
         </div>
-        <div class="status" id="status">未连接</div>
-      </header>
-
-      <main class="workspace">
-        <section class="stage" data-animate>
-          <div class="panel">
-            <div class="panel-head">
-              <h2>输入画面</h2>
-              <div class="pill" id="input-source">未启用</div>
+        <div class="auth-right">
+          <div class="auth-card">
+            <div class="auth-tabs">
+              <button class="auth-tab active" data-auth="register">注册</button>
+              <button class="auth-tab" data-auth="login">登录</button>
             </div>
-            <div class="panel-body">
-              <video id="input-video" autoplay muted playsinline></video>
-              <div class="placeholder" id="input-placeholder">
-                选择摄像头或本地视频
-              </div>
-            </div>
+            <form id="register-form" class="auth-form">
+              <input type="text" id="register-username" placeholder="用户名" />
+              <input type="text" id="register-fullname" placeholder="姓名（可选）" />
+              <input type="password" id="register-password" placeholder="密码" />
+              <input type="password" id="register-password2" placeholder="确认密码" />
+              <button class="btn primary" id="btn-register" type="button">注册</button>
+            </form>
+            <form id="login-form" class="auth-form hidden">
+              <input type="text" id="login-username" placeholder="用户名" />
+              <input type="password" id="login-password" placeholder="密码" />
+              <button class="btn primary" id="btn-login" type="button">登录</button>
+            </form>
+            <div class="auth-info" id="login-info">未登录</div>
           </div>
-
-          <div class="panel output">
-            <div class="panel-head">
-              <h2>识别输出</h2>
-              <div class="pill pill-accent">实时推理</div>
-            </div>
-            <div class="panel-body">
-              <img id="output-image" alt="output" />
-              <video id="output-video" controls></video>
-              <div class="placeholder" id="output-placeholder">
-                暂无输出画面
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <aside class="control" data-animate>
-          <div class="block auth">
-            <div class="block-title">登录</div>
-            <input type="text" id="login-username" placeholder="用户名" />
-            <input type="password" id="login-password" placeholder="密码" />
-            <div class="auth-actions">
-              <button class="btn primary" id="btn-login">登录</button>
-              <button class="btn ghost" id="btn-logout">退出</button>
-            </div>
-            <div class="auth-hint" id="login-info">未登录</div>
-          </div>
-
-          <div class="block">
-            <label for="model-select">模型选择</label>
-            <select id="model-select"></select>
-          </div>
-
-          <div class="block">
-            <label for="motion-select">运动项目</label>
-            <select id="motion-select"></select>
-          </div>
-
-          <div class="block actions">
-            <button class="btn primary" id="btn-connect">初始化模型</button>
-            <button class="btn" id="btn-camera">启动摄像头</button>
-            <button class="btn" id="btn-stop">停止</button>
-          </div>
-
-          <div class="block">
-            <label for="video-file">视频文件</label>
-            <input type="file" id="video-file" accept="video/*" />
-            <button class="btn ghost" id="btn-offline">离线处理并生成视频</button>
-          </div>
-
-          <div class="block stats">
-            <div class="stat">
-              <span class="stat-label">角度</span>
-              <span class="stat-value" id="stat-angle">--</span>
-            </div>
-            <div class="stat">
-              <span class="stat-label">计数</span>
-              <span class="stat-value" id="stat-count">--</span>
-            </div>
-            <div class="stat">
-              <span class="stat-label">阶段</span>
-              <span class="stat-value" id="stat-stage">--</span>
-            </div>
-          </div>
-
-          <div class="block">
-            <button class="btn ghost" id="btn-reset">计数清零</button>
-          </div>
-
-          <div class="block log">
-            <div class="log-title">运行日志</div>
-            <div class="log-body" id="log"></div>
-          </div>
-
-          <div class="block users hidden" id="user-block">
-            <div class="block-title">用户管理</div>
-            <div class="user-form">
-              <input type="hidden" id="user-id" />
-              <input type="text" id="user-username" placeholder="用户名" />
-              <input type="text" id="user-fullname" placeholder="姓名" />
-              <select id="user-role">
-                <option value="user">普通用户</option>
-                <option value="admin">管理员</option>
-              </select>
-              <input type="password" id="user-password" placeholder="密码（新增或重置）" />
-              <select id="user-active">
-                <option value="true">启用</option>
-                <option value="false">禁用</option>
-              </select>
-              <div class="user-actions">
-                <button class="btn primary" id="btn-user-save">保存用户</button>
-                <button class="btn ghost" id="btn-user-clear">清空</button>
-              </div>
-            </div>
-            <div class="user-list" id="user-list"></div>
-          </div>
-        </aside>
-      </main>
+        </div>
+      </section>
     </div>
 
-    <canvas id="capture-canvas"></canvas>
-    <script src="/static/app.js"></script>
+    <script src="/static/auth.js"></script>
   </body>
 </html>
