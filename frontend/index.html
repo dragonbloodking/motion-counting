@@ -47,6 +47,17 @@
         </section>
 
         <aside class="control" data-animate>
+          <div class="block auth">
+            <div class="block-title">登录</div>
+            <input type="text" id="login-username" placeholder="用户名" />
+            <input type="password" id="login-password" placeholder="密码" />
+            <div class="auth-actions">
+              <button class="btn primary" id="btn-login">登录</button>
+              <button class="btn ghost" id="btn-logout">退出</button>
+            </div>
+            <div class="auth-hint" id="login-info">未登录</div>
+          </div>
+
           <div class="block">
             <label for="model-select">模型选择</label>
             <select id="model-select"></select>
@@ -91,6 +102,29 @@
           <div class="block log">
             <div class="log-title">运行日志</div>
             <div class="log-body" id="log"></div>
+          </div>
+
+          <div class="block users hidden" id="user-block">
+            <div class="block-title">用户管理</div>
+            <div class="user-form">
+              <input type="hidden" id="user-id" />
+              <input type="text" id="user-username" placeholder="用户名" />
+              <input type="text" id="user-fullname" placeholder="姓名" />
+              <select id="user-role">
+                <option value="user">普通用户</option>
+                <option value="admin">管理员</option>
+              </select>
+              <input type="password" id="user-password" placeholder="密码（新增或重置）" />
+              <select id="user-active">
+                <option value="true">启用</option>
+                <option value="false">禁用</option>
+              </select>
+              <div class="user-actions">
+                <button class="btn primary" id="btn-user-save">保存用户</button>
+                <button class="btn ghost" id="btn-user-clear">清空</button>
+              </div>
+            </div>
+            <div class="user-list" id="user-list"></div>
           </div>
         </aside>
       </main>

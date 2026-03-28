@@ -164,6 +164,13 @@ body {
   gap: 10px;
 }
 
+.block-title {
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
 .block label {
   font-size: 13px;
   color: var(--muted);
@@ -179,6 +186,27 @@ input[type="file"] {
   border-radius: 12px;
   padding: 10px 12px;
   font-size: 14px;
+}
+
+input[type="text"],
+input[type="password"] {
+  background: var(--panel-strong);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.auth-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.auth-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .actions {
@@ -266,6 +294,54 @@ input[type="file"] {
   gap: 6px;
   max-height: 180px;
   overflow-y: auto;
+}
+
+.user-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.user-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.user-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.user-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 0.6fr 0.6fr 0.7fr;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 13px;
+}
+
+.user-row span {
+  color: var(--text);
+}
+
+.user-row .muted {
+  color: var(--muted);
+}
+
+.user-row button {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.hidden {
+  display: none;
 }
 
 #capture-canvas {

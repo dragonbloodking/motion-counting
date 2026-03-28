@@ -11,12 +11,26 @@ from typing import Dict, Optional
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
+from backend.auth import create_access_token, decode_access_token, verify_password
+from backend.crud import (
+    create_user,
+    delete_user,
+    get_user,
+    get_user_by_username,
+    list_users,
+    update_user,
+)
+from backend.db import Base, SessionLocal, engine
+from backend.models import User
+from backend.schemas import LoginRequest, TokenResponse, UserCreate, UserOut, UserUpdate
 from my_yolo_interface import yolo_workouts
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -34,6 +48,58 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+
+@app.on_event("startup")
+def on_startup():
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        admin = get_user_by_username(db, "admin")
+        if admin is None:
+            create_user(
+                db,
+                UserCreate(
+                    username="admin",
+                    full_name="Administrator",
+                    role="admin",
+                    is_active=True,
+                    password=os.getenv("ADMIN_PASSWORD", "admin123"),
+                ),
+            )
+    finally:
+        db.close()
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    try:
+        payload = decode_access_token(token)
+        username = payload.get("sub")
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid token") from exc
+    user = get_user_by_username(db, username)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Invalid user")
+    return user
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    return user
 
 
 @dataclass
@@ -95,14 +161,78 @@ def _encode_image_rgb_to_base64(img_rgb: np.ndarray) -> str:
     return base64.b64encode(buffer).decode("ascii")
 
 
+@app.post("/api/auth/login", response_model=TokenResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    user = get_user_by_username(db, payload.username)
+    if user is None or not verify_password(payload.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="User disabled")
+    token = create_access_token(subject=user.username, role=user.role)
+    return {"access_token": token, "token_type": "bearer", "user": UserOut.model_validate(user)}
+
+
+@app.get("/api/me", response_model=UserOut)
+def me(user: User = Depends(get_current_user)):
+    return user
+
+
+@app.get("/api/users", response_model=list[UserOut])
+def users_list(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return list_users(db)
+
+
+@app.post("/api/users", response_model=UserOut)
+def users_create(payload: UserCreate, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    if get_user_by_username(db, payload.username):
+        raise HTTPException(status_code=400, detail="Username already exists")
+    return create_user(db, payload)
+
+
+@app.get("/api/users/{user_id}", response_model=UserOut)
+def users_get(user_id: int, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    user = get_user(db, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+
+@app.put("/api/users/{user_id}", response_model=UserOut)
+def users_update(
+    user_id: int,
+    payload: UserUpdate,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = get_user(db, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return update_user(db, user, payload)
+
+
+@app.delete("/api/users/{user_id}")
+def users_delete(
+    user_id: int,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if admin.id == user_id:
+        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    user = get_user(db, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    delete_user(db, user)
+    return {"status": "deleted"}
+
+
 @app.get("/api/models")
-def list_models():
+def list_models(_: User = Depends(get_current_user)):
     model_names = list(yolo_workouts().model_dic.keys())
     return {"models": model_names}
 
 
 @app.get("/api/motions")
-def list_motions():
+def list_motions(_: User = Depends(get_current_user)):
     motion_names = list(yolo_workouts().motion_dic.keys())
     return {"motions": motion_names}
 
@@ -113,7 +243,7 @@ class CreateSessionRequest(BaseModel):
 
 
 @app.post("/api/sessions")
-def create_session(payload: CreateSessionRequest):
+def create_session(payload: CreateSessionRequest, _: User = Depends(get_current_user)):
     models = yolo_workouts().model_dic
     motions = yolo_workouts().motion_dic
     if payload.model_name not in models:
@@ -125,7 +255,7 @@ def create_session(payload: CreateSessionRequest):
 
 
 @app.post("/api/sessions/{session_id}/reset")
-def reset_session_count(session_id: str):
+def reset_session_count(session_id: str, _: User = Depends(get_current_user)):
     state = store.reset_count(session_id)
     return {
         "session_id": state.session_id,
@@ -137,6 +267,7 @@ def reset_session_count(session_id: str):
 async def infer_frame(
     session_id: str = Form(...),
     image: UploadFile = File(...),
+    _: User = Depends(get_current_user),
 ):
     state = store.get(session_id)
     raw = await image.read()
@@ -171,6 +302,7 @@ async def infer_frame(
 async def process_video(
     session_id: str = Form(...),
     video: UploadFile = File(...),
+    _: User = Depends(get_current_user),
 ):
     state = store.get(session_id)
     suffix = Path(video.filename or "upload.mp4").suffix or ".mp4"

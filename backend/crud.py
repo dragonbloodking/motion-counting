@@ -1,0 +1,52 @@
+from typing import List, Optional
+
+from sqlalchemy.orm import Session
+
+from backend.auth import get_password_hash
+from backend.models import User
+from backend.schemas import UserCreate, UserUpdate
+
+
+def get_user_by_username(db: Session, username: str) -> Optional[User]:
+    return db.query(User).filter(User.username == username).first()
+
+
+def get_user(db: Session, user_id: int) -> Optional[User]:
+    return db.query(User).filter(User.id == user_id).first()
+
+
+def list_users(db: Session) -> List[User]:
+    return db.query(User).order_by(User.id.asc()).all()
+
+
+def create_user(db: Session, payload: UserCreate) -> User:
+    user = User(
+        username=payload.username,
+        full_name=payload.full_name,
+        role=payload.role,
+        is_active=payload.is_active,
+        hashed_password=get_password_hash(payload.password),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def update_user(db: Session, user: User, payload: UserUpdate) -> User:
+    if payload.full_name is not None:
+        user.full_name = payload.full_name
+    if payload.role is not None:
+        user.role = payload.role
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
+    if payload.password:
+        user.hashed_password = get_password_hash(payload.password)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def delete_user(db: Session, user: User) -> None:
+    db.delete(user)
+    db.commit()
