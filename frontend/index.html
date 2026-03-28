@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>运动项目姿态估计识别计数系统</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-title">运动项目姿态估计识别计数系统</div>
+          <div class="brand-subtitle">YOLO11 Pose + AIGym · Web 控制台</div>
+        </div>
+        <div class="status" id="status">未连接</div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage" data-animate>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>输入画面</h2>
+              <div class="pill" id="input-source">未启用</div>
+            </div>
+            <div class="panel-body">
+              <video id="input-video" autoplay muted playsinline></video>
+              <div class="placeholder" id="input-placeholder">
+                选择摄像头或本地视频
+              </div>
+            </div>
+          </div>
+
+          <div class="panel output">
+            <div class="panel-head">
+              <h2>识别输出</h2>
+              <div class="pill pill-accent">实时推理</div>
+            </div>
+            <div class="panel-body">
+              <img id="output-image" alt="output" />
+              <video id="output-video" controls></video>
+              <div class="placeholder" id="output-placeholder">
+                暂无输出画面
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <aside class="control" data-animate>
+          <div class="block">
+            <label for="model-select">模型选择</label>
+            <select id="model-select"></select>
+          </div>
+
+          <div class="block">
+            <label for="motion-select">运动项目</label>
+            <select id="motion-select"></select>
+          </div>
+
+          <div class="block actions">
+            <button class="btn primary" id="btn-connect">初始化模型</button>
+            <button class="btn" id="btn-camera">启动摄像头</button>
+            <button class="btn" id="btn-stop">停止</button>
+          </div>
+
+          <div class="block">
+            <label for="video-file">视频文件</label>
+            <input type="file" id="video-file" accept="video/*" />
+            <button class="btn ghost" id="btn-offline">离线处理并生成视频</button>
+          </div>
+
+          <div class="block stats">
+            <div class="stat">
+              <span class="stat-label">角度</span>
+              <span class="stat-value" id="stat-angle">--</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">计数</span>
+              <span class="stat-value" id="stat-count">--</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">阶段</span>
+              <span class="stat-value" id="stat-stage">--</span>
+            </div>
+          </div>
+
+          <div class="block">
+            <button class="btn ghost" id="btn-reset">计数清零</button>
+          </div>
+
+          <div class="block log">
+            <div class="log-title">运行日志</div>
+            <div class="log-body" id="log"></div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <canvas id="capture-canvas"></canvas>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

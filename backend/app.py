@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+import base64
+import os
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Optional
+
+import cv2
+import numpy as np
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from my_yolo_interface import yolo_workouts
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = BASE_DIR / "frontend"
+RUNS_DIR = BASE_DIR / "runs"
+RUNS_DIR.mkdir(parents=True, exist_ok=True)
+
+# Ensure relative paths in the original code resolve correctly.
+os.chdir(BASE_DIR)
+
+app = FastAPI(title="Motion Counting API", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@dataclass
+class SessionState:
+    session_id: str
+    model_name: str
+    motion_type: str
+    yolo: yolo_workouts
+    count_offset: int = 0
+    last_count: int = 0
+    created_at: float = field(default_factory=time.time)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+class SessionStore:
+    def __init__(self) -> None:
+        self._sessions: Dict[str, SessionState] = {}
+        self._lock = threading.Lock()
+
+    def create(self, model_name: str, motion_type: str) -> SessionState:
+        session_id = uuid.uuid4().hex
+        yolo = yolo_workouts()
+        yolo.set_model_video(model_name=model_name, video_path="")
+        yolo.set_motion_type(motion_type=motion_type, show=False, verbose=False)
+        state = SessionState(
+            session_id=session_id,
+            model_name=model_name,
+            motion_type=motion_type,
+            yolo=yolo,
+        )
+        with self._lock:
+            self._sessions[session_id] = state
+        return state
+
+    def get(self, session_id: str) -> SessionState:
+        with self._lock:
+            state = self._sessions.get(session_id)
+        if state is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        return state
+
+    def reset_count(self, session_id: str) -> SessionState:
+        state = self.get(session_id)
+        with state.lock:
+            state.count_offset = state.last_count
+        return state
+
+
+store = SessionStore()
+
+
+def _encode_image_rgb_to_base64(img_rgb: np.ndarray) -> str:
+    if img_rgb is None:
+        return ""
+    img_bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
+    ok, buffer = cv2.imencode(".jpg", img_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+    if not ok:
+        return ""
+    return base64.b64encode(buffer).decode("ascii")
+
+
+@app.get("/api/models")
+def list_models():
+    model_names = list(yolo_workouts().model_dic.keys())
+    return {"models": model_names}
+
+
+@app.get("/api/motions")
+def list_motions():
+    motion_names = list(yolo_workouts().motion_dic.keys())
+    return {"motions": motion_names}
+
+
+class CreateSessionRequest(BaseModel):
+    model_name: str
+    motion_type: str
+
+
+@app.post("/api/sessions")
+def create_session(payload: CreateSessionRequest):
+    models = yolo_workouts().model_dic
+    motions = yolo_workouts().motion_dic
+    if payload.model_name not in models:
+        raise HTTPException(status_code=400, detail="Invalid model_name")
+    if payload.motion_type not in motions:
+        raise HTTPException(status_code=400, detail="Invalid motion_type")
+    state = store.create(model_name=payload.model_name, motion_type=payload.motion_type)
+    return {"session_id": state.session_id}
+
+
+@app.post("/api/sessions/{session_id}/reset")
+def reset_session_count(session_id: str):
+    state = store.reset_count(session_id)
+    return {
+        "session_id": state.session_id,
+        "count_offset": state.count_offset,
+    }
+
+
+@app.post("/api/infer")
+async def infer_frame(
+    session_id: str = Form(...),
+    image: UploadFile = File(...),
+):
+    state = store.get(session_id)
+    raw = await image.read()
+    data = np.frombuffer(raw, np.uint8)
+    img_bgr = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    if img_bgr is None:
+        raise HTTPException(status_code=400, detail="Invalid image")
+    img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+
+    with state.lock:
+        img_out, angle_data, count_data, stage_data = state.yolo.detect_image(img_rgb)
+        angle = angle_data[0] if angle_data else None
+        count = count_data[0] if count_data else None
+        stage = stage_data[0] if stage_data else None
+        if count is not None:
+            state.last_count = int(count)
+            display_count = state.last_count - state.count_offset
+        else:
+            display_count = None
+
+    payload = {
+        "angle": angle,
+        "count": count,
+        "count_display": display_count,
+        "stage": stage,
+        "image": _encode_image_rgb_to_base64(img_out),
+    }
+    return JSONResponse(payload)
+
+
+@app.post("/api/process_video")
+async def process_video(
+    session_id: str = Form(...),
+    video: UploadFile = File(...),
+):
+    state = store.get(session_id)
+    suffix = Path(video.filename or "upload.mp4").suffix or ".mp4"
+    input_path = RUNS_DIR / f"input_{uuid.uuid4().hex}{suffix}"
+    output_path = RUNS_DIR / f"output_{uuid.uuid4().hex}.mp4"
+
+    with open(input_path, "wb") as f:
+        f.write(await video.read())
+
+    cap = cv2.VideoCapture(str(input_path))
+    if not cap.isOpened():
+        raise HTTPException(status_code=400, detail="Failed to open video")
+
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25
+    writer = cv2.VideoWriter(
+        str(output_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (width, height),
+    )
+
+    last_angle: Optional[float] = None
+    last_stage: Optional[str] = None
+    last_count: Optional[int] = None
+
+    while cap.isOpened():
+        ok, frame_bgr = cap.read()
+        if not ok:
+            break
+        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        with state.lock:
+            out_rgb, angle_data, count_data, stage_data = state.yolo.detect_image(frame_rgb)
+            if angle_data:
+                last_angle = angle_data[0]
+            if stage_data:
+                last_stage = stage_data[0]
+            if count_data:
+                last_count = int(count_data[0])
+                state.last_count = last_count
+        out_bgr = cv2.cvtColor(out_rgb, cv2.COLOR_RGB2BGR)
+        writer.write(out_bgr)
+
+    cap.release()
+    writer.release()
+
+    return {
+        "output_video": f"/runs/{output_path.name}",
+        "last_angle": last_angle,
+        "last_stage": last_stage,
+        "last_count": last_count,
+        "count_display": (last_count - state.count_offset) if last_count is not None else None,
+    }
+
+
+@app.get("/")
+def index():
+    return FileResponse(FRONTEND_DIR / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+app.mount("/runs", StaticFiles(directory=RUNS_DIR), name="runs")
