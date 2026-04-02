@@ -36,6 +36,7 @@
                   <div class="pill" id="input-source">未启用</div>
                 </div>
                 <div class="panel-body">
+                  <img id="input-image" alt="input" />
                   <video id="input-video" autoplay muted playsinline></video>
                   <div class="placeholder" id="input-placeholder">
                     选择摄像头或本地视频
@@ -76,9 +77,12 @@
               </div>
 
               <div class="block">
-                <label for="video-file">视频文件</label>
-                <input type="file" id="video-file" accept="video/*" />
-                <button class="btn ghost" id="btn-offline">离线处理并生成视频</button>
+                <label>视频文件</label>
+                <div class="file-row">
+                  <input type="file" id="video-file" accept="video/*" />
+                  <button class="btn" id="btn-file" type="button">选择文件</button>
+                  <span class="file-name" id="file-name">未选择文件</span>
+                </div>
               </div>
 
               <div class="block stats">

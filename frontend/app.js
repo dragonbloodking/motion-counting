@@ -4,9 +4,11 @@ const motionSelect = document.getElementById("motion-select");
 const btnConnect = document.getElementById("btn-connect");
 const btnCamera = document.getElementById("btn-camera");
 const btnStop = document.getElementById("btn-stop");
-const btnOffline = document.getElementById("btn-offline");
 const btnReset = document.getElementById("btn-reset");
+const btnFile = document.getElementById("btn-file");
+const fileName = document.getElementById("file-name");
 const inputVideo = document.getElementById("input-video");
+const inputImage = document.getElementById("input-image");
 const outputImage = document.getElementById("output-image");
 const outputVideo = document.getElementById("output-video");
 const inputPlaceholder = document.getElementById("input-placeholder");
@@ -45,6 +47,7 @@ let sessionId = null;
 let stream = null;
 let frameTimer = null;
 let sending = false;
+let lastInputUrl = null;
 let lastSource = "未启用";
 let authToken = localStorage.getItem("authToken") || null;
 let currentUser = null;
@@ -110,12 +113,16 @@ const setOutputMode = (mode) => {
   }
 };
 
-const setInputMode = (active) => {
-  if (active) {
+const setInputMode = (mode) => {
+  inputVideo.classList.remove("active");
+  inputImage.classList.remove("active");
+  if (mode === "video") {
     inputVideo.classList.add("active");
     inputPlaceholder.style.display = "none";
+  } else if (mode === "image") {
+    inputImage.classList.add("active");
+    inputPlaceholder.style.display = "none";
   } else {
-    inputVideo.classList.remove("active");
     inputPlaceholder.style.display = "block";
   }
 };
@@ -191,7 +198,12 @@ const stopAll = () => {
   inputVideo.pause();
   inputVideo.srcObject = null;
   inputVideo.src = "";
-  setInputMode(false);
+  if (lastInputUrl) {
+    URL.revokeObjectURL(lastInputUrl);
+    lastInputUrl = null;
+  }
+  inputImage.src = "";
+  setInputMode("none");
   inputSource.textContent = "未启用";
   lastSource = "未启用";
   setOutputMode("none");
@@ -214,6 +226,7 @@ const captureFrame = async () => {
     sending = false;
     return;
   }
+  const inputUrl = URL.createObjectURL(blob);
 
   const form = new FormData();
   form.append("session_id", sessionId);
@@ -231,11 +244,18 @@ const captureFrame = async () => {
       outputImage.src = `data:image/jpeg;base64,${data.image}`;
       setOutputMode("image");
     }
+    if (lastInputUrl) {
+      URL.revokeObjectURL(lastInputUrl);
+    }
+    lastInputUrl = inputUrl;
+    inputImage.src = inputUrl;
+    setInputMode("image");
     statAngle.textContent = data.angle !== null ? data.angle.toFixed(2) : "--";
     statCount.textContent =
       data.count_display !== null ? data.count_display : "--";
     statStage.textContent = data.stage || "--";
   } catch (err) {
+    URL.revokeObjectURL(inputUrl);
     setStatus("推理异常", "error");
     log(err.message);
   } finally {
@@ -461,10 +481,10 @@ btnCamera.addEventListener("click", async () => {
     stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
     inputVideo.srcObject = stream;
     await inputVideo.play();
-    setInputMode(true);
+    setInputMode("none");
     inputSource.textContent = "摄像头";
     lastSource = "camera";
-    setOutputMode("image");
+    setOutputMode("none");
     startFrameLoop();
     log("摄像头已启动");
   } catch (err) {
@@ -486,55 +506,27 @@ btnReset.addEventListener("click", async () => {
 videoFileInput.addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (!file) return;
+  if (fileName) {
+    fileName.textContent = file.name;
+  }
   await ensureSession();
   const url = URL.createObjectURL(file);
   inputVideo.srcObject = null;
   inputVideo.src = url;
   await inputVideo.play();
-  setInputMode(true);
+  setInputMode("none");
   inputSource.textContent = "本地视频";
   lastSource = "video";
-  setOutputMode("image");
+  setOutputMode("none");
   startFrameLoop();
   log(`加载视频: ${file.name}`);
 });
 
-btnOffline.addEventListener("click", async () => {
-  const file = videoFileInput.files[0];
-  if (!file) {
-    log("请先选择视频文件");
-    return;
-  }
-  try {
-    await ensureSession();
-    const form = new FormData();
-    form.append("session_id", sessionId);
-    form.append("source", "offline");
-    form.append("video", file, file.name);
-    setStatus("离线处理中...");
-    const res = await apiFetch("/api/process_video", { method: "POST", body: form });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || "离线处理失败");
-    }
-    const data = await res.json();
-    if (data.output_video) {
-      outputVideo.src = data.output_video;
-      outputVideo.play();
-      setOutputMode("video");
-      statAngle.textContent =
-        data.last_angle !== null ? data.last_angle.toFixed(2) : "--";
-      statCount.textContent =
-        data.count_display !== null ? data.count_display : "--";
-      statStage.textContent = data.last_stage || "--";
-      setStatus("离线处理完成");
-      log("离线视频已生成");
-    }
-  } catch (err) {
-    setStatus("离线处理失败", "error");
-    log(err.message);
-  }
-});
+if (btnFile) {
+  btnFile.addEventListener("click", () => {
+    videoFileInput.click();
+  });
+}
 
 btnLogout.addEventListener("click", () => {
   localStorage.removeItem("authToken");
@@ -582,7 +574,7 @@ window.addEventListener("load", async () => {
     usersTabButton.classList.add("hidden");
   }
   await fetchOptions();
-  setInputMode(false);
+  setInputMode("none");
   setOutputMode("none");
   inputSource.textContent = lastSource;
   showTab("detect");

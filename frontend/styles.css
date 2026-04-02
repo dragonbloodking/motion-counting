@@ -365,6 +365,22 @@ input[type="password"] {
   background: rgba(255, 255, 255, 0.04);
 }
 
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#video-file {
+  display: none !important;
+}
+
+.file-name {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .stats {
   background: rgba(15, 22, 32, 0.6);
   border: 1px solid var(--border);
