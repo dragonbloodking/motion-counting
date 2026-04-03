@@ -24,6 +24,7 @@ const canvas = document.getElementById("capture-canvas");
 const ctx = canvas.getContext("2d");
 
 const userPill = document.getElementById("user-pill");
+const userAvatar = document.getElementById("user-avatar");
 const btnLogout = document.getElementById("btn-logout");
 const tabButtons = document.querySelectorAll(".tab-btn");
 const tabContents = document.querySelectorAll(".tab-content");
@@ -47,6 +48,23 @@ const calorieTotalEl = document.getElementById("calorie-total");
 const trend7Btn = document.getElementById("trend-7");
 const trend30Btn = document.getElementById("trend-30");
 const historyTable = document.getElementById("history-table");
+
+const profileUsername = document.getElementById("profile-username");
+const profileFullname = document.getElementById("profile-fullname");
+const profilePassword = document.getElementById("profile-password");
+const profileGender = document.getElementById("profile-gender");
+const profileHeight = document.getElementById("profile-height");
+const profileWeight = document.getElementById("profile-weight");
+const profileAge = document.getElementById("profile-age");
+const profileLevel = document.getElementById("profile-level");
+const profileMessage = document.getElementById("profile-message");
+const btnProfileSave = document.getElementById("btn-profile-save");
+const avatarFile = document.getElementById("avatar-file");
+const btnAvatar = document.getElementById("btn-avatar");
+const avatarPreview = document.getElementById("avatar-preview");
+const bmiValueEl = document.getElementById("bmi-value");
+const bmiLevelEl = document.getElementById("bmi-level");
+const bmiTipEl = document.getElementById("bmi-tip");
 
 let sessionId = null;
 let stream = null;
@@ -72,6 +90,8 @@ let historyHeatmap = [];
 let historyCalories = { total: 0, by_motion: [] };
 let trendRange = 7;
 let chartsReady = false;
+let avatarData = null;
+let avatarDirty = false;
 
 const log = (message) => {
   const line = document.createElement("div");
@@ -110,7 +130,16 @@ const showTab = (name) => {
   tabButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === name));
   tabContents.forEach((tab) => tab.classList.toggle("active", tab.id === `tab-${name}`));
   if (name === "history") {
-    loadHistory();
+    loadHistory().finally(() => {
+      setTimeout(() => {
+        trendChart?.resize();
+        heatmapChart?.resize();
+        calorieChart?.resize();
+      }, 50);
+    });
+  }
+  if (name === "profile") {
+    loadProfile();
   }
   if (name === "users" && currentUser?.role === "admin") {
     loadUsers();
@@ -159,6 +188,142 @@ const formatDuration = (seconds) => {
     return `${minutes}分${String(remain).padStart(2, "0")}秒`;
   }
   return `${remain}秒`;
+};
+
+const setProfileMessage = (text, tone = "ok") => {
+  if (!profileMessage) return;
+  profileMessage.textContent = text;
+  profileMessage.style.color = tone === "error" ? "#f3b562" : "var(--muted)";
+};
+
+const applyAvatar = (avatar) => {
+  if (!userAvatar) return;
+  if (avatar) {
+    userAvatar.innerHTML = `<img src="${avatar}" alt="avatar" />`;
+  } else {
+    userAvatar.textContent = "头像";
+  }
+};
+
+const computeBmiInfo = (heightCm, weightKg) => {
+  const h = Number(heightCm);
+  const w = Number(weightKg);
+  if (!h || !w || h <= 0 || w <= 0) {
+    return { bmi: null, level: "--", tip: "填写身高体重后自动生成评价。" };
+  }
+  const bmi = w / Math.pow(h / 100, 2);
+  let level = "正常";
+  let tip = "保持当前训练频率与规律作息。";
+  if (bmi < 18.5) {
+    level = "偏瘦";
+    tip = "建议循序渐进增加力量训练与营养摄入。";
+  } else if (bmi < 24) {
+    level = "正常";
+    tip = "保持当前训练频率与规律作息。";
+  } else if (bmi < 28) {
+    level = "超重";
+    tip = "建议结合有氧与力量训练，控制高热量摄入。";
+  } else {
+    level = "肥胖";
+    tip = "建议从低强度有氧开始，逐步提升训练量。";
+  }
+  return { bmi: Number(bmi.toFixed(1)), level, tip };
+};
+
+const refreshBmi = () => {
+  if (!bmiValueEl || !bmiLevelEl || !bmiTipEl) return;
+  const info = computeBmiInfo(profileHeight?.value, profileWeight?.value);
+  bmiValueEl.textContent = info.bmi !== null ? info.bmi.toFixed(1) : "--";
+  bmiLevelEl.textContent = info.level;
+  bmiTipEl.textContent = info.tip;
+};
+
+const fillProfileForm = (data) => {
+  if (!data) return;
+  if (profileUsername) profileUsername.value = data.username || "";
+  if (profileFullname) profileFullname.value = data.full_name || "";
+  if (profileGender) profileGender.value = data.gender || "";
+  if (profileHeight) profileHeight.value = data.height_cm ?? "";
+  if (profileWeight) profileWeight.value = data.weight_kg ?? "";
+  if (profileAge) profileAge.value = data.age ?? "";
+  if (profileLevel) profileLevel.value = data.level || "";
+  if (avatarPreview) {
+    if (data.avatar) {
+      avatarPreview.innerHTML = `<img src="${data.avatar}" alt="avatar" />`;
+    } else {
+      avatarPreview.textContent = "头像";
+    }
+  }
+  avatarData = data.avatar || null;
+  avatarDirty = false;
+  if (profilePassword) profilePassword.value = "";
+  applyAvatar(data.avatar || null);
+  refreshBmi();
+};
+
+const loadProfile = async () => {
+  if (!profileUsername) return;
+  const res = await apiFetch("/api/profile");
+  if (!res.ok) {
+    setProfileMessage("个人资料加载失败", "error");
+    return;
+  }
+  const data = await res.json();
+  currentUser = { ...currentUser, ...data };
+  userPill.textContent = `${data.username} (${data.role})`;
+  fillProfileForm(data);
+  setProfileMessage("资料已加载");
+};
+
+const saveProfile = async () => {
+  if (!profileUsername) return;
+  const username = profileUsername.value.trim();
+  if (!username) {
+    setProfileMessage("用户名不能为空", "error");
+    return;
+  }
+  const payload = {
+    username,
+    full_name: profileFullname?.value.trim() || "",
+    gender: profileGender?.value || "",
+    level: profileLevel?.value || "",
+  };
+  const heightValue = profileHeight?.value.trim() ?? "";
+  const weightValue = profileWeight?.value.trim() ?? "";
+  const ageValue = profileAge?.value.trim() ?? "";
+  payload.height_cm = heightValue === "" ? null : Number(heightValue);
+  payload.weight_kg = weightValue === "" ? null : Number(weightValue);
+  payload.age = ageValue === "" ? null : Number(ageValue);
+  const passwordValue = profilePassword?.value.trim();
+  if (passwordValue) {
+    payload.password = passwordValue;
+  }
+  if (avatarDirty) {
+    payload.avatar = avatarData || "";
+  }
+
+  const res = await apiFetch("/api/profile", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    setProfileMessage(err.detail || "保存失败", "error");
+    return;
+  }
+  const data = await res.json();
+  if (data.access_token) {
+    authToken = data.access_token;
+    localStorage.setItem("authToken", authToken);
+  }
+  if (data.user) {
+    fillProfileForm(data.user);
+    currentUser = { ...currentUser, ...data.user };
+    userPill.textContent = `${data.user.username} (${data.user.role})`;
+  }
+  setProfileMessage("资料已保存");
+  refreshBmi();
 };
 
 const resetTiming = () => {
@@ -547,12 +712,14 @@ const renderTrend = () => {
     return;
   }
   trendChart.setOption({
-    grid: { left: 30, right: 18, top: 24, bottom: 24 },
+    grid: { left: 48, right: 28, top: 30, bottom: 36, containLabel: true },
     xAxis: {
       type: "category",
       data: labels,
-      axisLabel: { color: "#9aa9bd" },
+      boundaryGap: false,
+      axisLabel: { color: "#9aa9bd", margin: 12 },
       axisLine: { lineStyle: { color: "rgba(255,255,255,0.1)" } },
+      axisTick: { alignWithLabel: true },
     },
     yAxis: {
       type: "value",
@@ -572,6 +739,7 @@ const renderTrend = () => {
       },
     ],
   });
+  trendChart.resize();
 };
 
 const renderHeatmap = () => {
@@ -604,17 +772,21 @@ const renderHeatmap = () => {
       type: "piecewise",
       orient: "horizontal",
       left: "center",
-      bottom: 0,
+      bottom: 6,
       textStyle: { color: "#9aa9bd" },
     },
     calendar: {
       range: [startDate, endDate],
+      left: 40,
+      right: 40,
+      top: 36,
+      bottom: 30,
       cellSize: [16, 16],
       itemStyle: { borderColor: "rgba(255,255,255,0.08)" },
       splitLine: { lineStyle: { color: "rgba(255,255,255,0.05)" } },
       dayLabel: { color: "#9aa9bd" },
       monthLabel: { color: "#9aa9bd" },
-      yearLabel: { color: "#9aa9bd" },
+      yearLabel: { show: false },
     },
     series: [
       {
@@ -624,6 +796,7 @@ const renderHeatmap = () => {
       },
     ],
   });
+  heatmapChart.resize();
 };
 
 const renderCalories = () => {
@@ -646,7 +819,7 @@ const renderCalories = () => {
     return;
   }
   calorieChart.setOption({
-    grid: { left: 40, right: 16, top: 24, bottom: 40 },
+    grid: { left: 40, right: 20, top: 30, bottom: 40, containLabel: true },
     xAxis: {
       type: "category",
       data: names,
@@ -664,10 +837,12 @@ const renderCalories = () => {
         type: "bar",
         data: values,
         itemStyle: { color: "rgba(43, 209, 201, 0.7)" },
-        barWidth: 24,
+        barWidth: 28,
+        barCategoryGap: "30%",
       },
     ],
   });
+  calorieChart.resize();
 };
 
 const renderHistoryTable = (items) => {
@@ -849,6 +1024,34 @@ if (btnFile) {
   });
 }
 
+if (btnAvatar && avatarFile) {
+  btnAvatar.addEventListener("click", () => {
+    avatarFile.click();
+  });
+  avatarFile.addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      avatarData = reader.result;
+      avatarDirty = true;
+      if (avatarPreview) {
+        avatarPreview.innerHTML = `<img src="${avatarData}" alt="avatar" />`;
+      }
+      applyAvatar(avatarData);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+btnProfileSave?.addEventListener("click", async () => {
+  await saveProfile();
+});
+
+profileHeight?.addEventListener("input", refreshBmi);
+profileWeight?.addEventListener("input", refreshBmi);
+profileLevel?.addEventListener("change", refreshBmi);
+
 btnLogout.addEventListener("click", () => {
   localStorage.removeItem("authToken");
   window.location.href = "/";
@@ -908,6 +1111,7 @@ window.addEventListener("load", async () => {
   }
   await fetchOptions();
   initCharts();
+  await loadProfile();
   setInputMode("none");
   setOutputMode("none");
   inputSource.textContent = lastSource;

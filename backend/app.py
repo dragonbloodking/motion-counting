@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
 
-from backend.auth import create_access_token, decode_access_token, verify_password
+from backend.auth import create_access_token, decode_access_token, get_password_hash, verify_password
 from backend.crud import (
     create_history,
     create_user,
@@ -38,6 +38,9 @@ from backend.schemas import (
     HistoryOut,
     HistorySummary,
     LoginRequest,
+    ProfileOut,
+    ProfileResponse,
+    ProfileUpdate,
     TokenResponse,
     UserCreate,
     UserOut,
@@ -68,6 +71,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 def on_startup():
     Base.metadata.create_all(bind=engine)
     ensure_history_columns()
+    ensure_user_columns()
     db = SessionLocal()
     try:
         admin = get_user_by_username(db, "admin")
@@ -198,6 +202,75 @@ def ensure_history_columns():
             conn.execute(text("ALTER TABLE workout_history ADD COLUMN calories FLOAT"))
 
 
+def ensure_user_columns():
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    columns = {col["name"] for col in inspector.get_columns("users")}
+    with engine.begin() as conn:
+        if "avatar" not in columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN avatar TEXT"))
+        if "gender" not in columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN gender VARCHAR(8)"))
+        if "height_cm" not in columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN height_cm FLOAT"))
+        if "weight_kg" not in columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN weight_kg FLOAT"))
+        if "age" not in columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN age INTEGER"))
+        if "level" not in columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN level VARCHAR(16)"))
+        if "goal_weight" not in columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN goal_weight FLOAT"))
+        if "goal_weekly" not in columns:
+            conn.execute(text("ALTER TABLE users ADD COLUMN goal_weekly INTEGER"))
+
+
+def compute_bmi(height_cm: float | None, weight_kg: float | None):
+    if not height_cm or not weight_kg:
+        return None, None, None
+    if height_cm <= 0 or weight_kg <= 0:
+        return None, None, None
+    height_m = height_cm / 100.0
+    bmi = weight_kg / (height_m * height_m)
+    if bmi < 18.5:
+        level = "偏瘦"
+        tip = "建议循序渐进增加力量训练与营养摄入。"
+    elif bmi < 24:
+        level = "正常"
+        tip = "保持当前训练频率，注意规律作息与饮食。"
+    elif bmi < 28:
+        level = "超重"
+        tip = "建议结合有氧与力量训练，控制高热量摄入。"
+    else:
+        level = "肥胖"
+        tip = "建议从低强度有氧开始，逐步提升训练量。"
+    return round(bmi, 1), level, tip
+
+
+def build_profile(user: User) -> ProfileOut:
+    bmi, bmi_level, bmi_tip = compute_bmi(user.height_cm, user.weight_kg)
+    return ProfileOut(
+        id=user.id,
+        username=user.username,
+        full_name=user.full_name,
+        role=user.role,
+        is_active=user.is_active,
+        avatar=user.avatar,
+        gender=user.gender,
+        height_cm=user.height_cm,
+        weight_kg=user.weight_kg,
+        age=user.age,
+        level=user.level,
+        goal_weight=user.goal_weight,
+        goal_weekly=user.goal_weekly,
+        bmi=bmi,
+        bmi_level=bmi_level,
+        bmi_tip=bmi_tip,
+        created_at=user.created_at,
+    )
+
+
 def _encode_image_rgb_to_base64(img_rgb: np.ndarray) -> str:
     if img_rgb is None:
         return ""
@@ -232,6 +305,58 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
 @app.get("/api/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)):
     return user
+
+
+@app.get("/api/profile", response_model=ProfileOut)
+def profile_get(user: User = Depends(get_current_user)):
+    return build_profile(user)
+
+
+@app.put("/api/profile", response_model=ProfileResponse)
+def profile_update(
+    payload: ProfileUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    old_username = user.username
+    fields = payload.model_fields_set
+    if payload.username:
+        new_username = payload.username.strip()
+        if not new_username:
+            raise HTTPException(status_code=400, detail="Username cannot be empty")
+        if new_username != user.username:
+            if get_user_by_username(db, new_username):
+                raise HTTPException(status_code=400, detail="Username already exists")
+            user.username = new_username
+    if "full_name" in fields:
+        user.full_name = payload.full_name or None
+    if payload.password:
+        user.hashed_password = get_password_hash(payload.password)
+    if "avatar" in fields:
+        user.avatar = payload.avatar or None
+    if "gender" in fields:
+        user.gender = payload.gender or None
+    if "height_cm" in fields:
+        user.height_cm = payload.height_cm
+    if "weight_kg" in fields:
+        user.weight_kg = payload.weight_kg
+    if "age" in fields:
+        user.age = payload.age
+    if "level" in fields:
+        user.level = payload.level or None
+    if "goal_weight" in fields:
+        user.goal_weight = payload.goal_weight
+    if "goal_weekly" in fields:
+        user.goal_weekly = payload.goal_weekly
+
+    db.commit()
+    db.refresh(user)
+
+    token = None
+    if user.username != old_username:
+        token = create_access_token(subject=user.username, role=user.role)
+
+    return {"user": build_profile(user), "access_token": token}
 
 
 @app.get("/api/users", response_model=list[UserOut])

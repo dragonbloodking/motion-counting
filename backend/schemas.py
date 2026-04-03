@@ -41,6 +41,48 @@ class UserOut(UserBase):
         from_attributes = True
 
 
+class ProfileOut(BaseModel):
+    id: int
+    username: str
+    full_name: Optional[str] = None
+    role: str
+    is_active: bool
+    avatar: Optional[str] = None
+    gender: Optional[str] = None
+    height_cm: Optional[float] = None
+    weight_kg: Optional[float] = None
+    age: Optional[int] = None
+    level: Optional[str] = None
+    goal_weight: Optional[float] = None
+    goal_weekly: Optional[int] = None
+    bmi: Optional[float] = None
+    bmi_level: Optional[str] = None
+    bmi_tip: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ProfileUpdate(BaseModel):
+    username: Optional[str] = None
+    full_name: Optional[str] = None
+    password: Optional[str] = None
+    avatar: Optional[str] = None
+    gender: Optional[str] = None
+    height_cm: Optional[float] = None
+    weight_kg: Optional[float] = None
+    age: Optional[int] = None
+    level: Optional[str] = None
+    goal_weight: Optional[float] = None
+    goal_weekly: Optional[int] = None
+
+
+class ProfileResponse(BaseModel):
+    user: ProfileOut
+    access_token: Optional[str] = None
+
+
 class HistoryOut(BaseModel):
     id: int
     user_id: int

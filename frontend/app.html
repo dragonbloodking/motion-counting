@@ -15,6 +15,7 @@
         </div>
         <div class="topbar-actions">
           <div class="status" id="status">未连接</div>
+          <div class="user-avatar" id="user-avatar">头像</div>
           <div class="user-pill" id="user-pill">未登录</div>
           <button class="btn ghost" id="btn-logout">退出</button>
         </div>
@@ -23,6 +24,7 @@
       <nav class="tabs">
         <button class="tab-btn active" data-tab="detect">实时识别</button>
         <button class="tab-btn" data-tab="history">历史数据</button>
+        <button class="tab-btn" data-tab="profile">个人中心</button>
         <button class="tab-btn" data-tab="users" id="tab-users-btn">用户管理</button>
       </nav>
 
@@ -154,6 +156,64 @@
             </div>
             <div class="panel-body">
               <div class="table" id="history-table"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-profile" class="tab-content">
+          <div class="profile-layout">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>账号设置</h2>
+              </div>
+              <div class="panel-body">
+                <div class="profile-block">
+                  <div class="avatar-stack">
+                    <div class="avatar-preview" id="avatar-preview">头像</div>
+                    <input type="file" id="avatar-file" accept="image/*" />
+                    <button class="btn ghost" id="btn-avatar" type="button">上传头像</button>
+                  </div>
+                  <div class="profile-form">
+                    <input type="text" id="profile-username" placeholder="用户名" />
+                    <input type="text" id="profile-fullname" placeholder="姓名（可选）" />
+                    <input type="password" id="profile-password" placeholder="修改密码（留空不改）" />
+                    <div class="profile-actions">
+                      <button class="btn primary" id="btn-profile-save" type="button">保存资料</button>
+                      <div class="profile-message" id="profile-message"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2>健康档案</h2>
+              </div>
+              <div class="panel-body">
+                <div class="health-grid">
+                  <select id="profile-gender">
+                    <option value="">性别</option>
+                    <option value="男">男</option>
+                    <option value="女">女</option>
+                  </select>
+                  <input type="number" id="profile-height" placeholder="身高(cm)" />
+                  <input type="number" id="profile-weight" placeholder="体重(kg)" />
+                  <input type="number" id="profile-age" placeholder="年龄" />
+                  <select id="profile-level">
+                    <option value="">运动基础</option>
+                    <option value="初级">初级</option>
+                    <option value="中级">中级</option>
+                    <option value="高级">高级</option>
+                  </select>
+                </div>
+                <div class="bmi-card">
+                  <div class="bmi-title">BMI 评估</div>
+                  <div class="bmi-value" id="bmi-value">--</div>
+                  <div class="bmi-level" id="bmi-level">--</div>
+                  <div class="bmi-tip" id="bmi-tip">填写身高体重后自动生成评价。</div>
+                </div>
+              </div>
             </div>
           </div>
         </section>

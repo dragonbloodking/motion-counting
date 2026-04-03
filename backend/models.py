@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from backend.db import Base
@@ -15,6 +15,14 @@ class User(Base):
     role = Column(String(32), default="user", nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     hashed_password = Column(String(256), nullable=False)
+    avatar = Column(Text, nullable=True)
+    gender = Column(String(8), nullable=True)
+    height_cm = Column(Float, nullable=True)
+    weight_kg = Column(Float, nullable=True)
+    age = Column(Integer, nullable=True)
+    level = Column(String(16), nullable=True)
+    goal_weight = Column(Float, nullable=True)
+    goal_weekly = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     histories = relationship("WorkoutHistory", back_populates="user")
