@@ -66,6 +66,14 @@ const bmiValueEl = document.getElementById("bmi-value");
 const bmiLevelEl = document.getElementById("bmi-level");
 const bmiTipEl = document.getElementById("bmi-tip");
 
+const manualTime = document.getElementById("manual-time");
+const manualMotion = document.getElementById("manual-motion");
+const manualCount = document.getElementById("manual-count");
+const manualDuration = document.getElementById("manual-duration");
+const manualStage = document.getElementById("manual-stage");
+const btnManualSave = document.getElementById("btn-manual-save");
+const manualMessage = document.getElementById("manual-message");
+
 let sessionId = null;
 let stream = null;
 let frameTimer = null;
@@ -92,6 +100,9 @@ let trendRange = 7;
 let chartsReady = false;
 let avatarData = null;
 let avatarDirty = false;
+let historyEditingId = null;
+let motionsCache = [];
+let historyItemsCache = [];
 
 const log = (message) => {
   const line = document.createElement("div");
@@ -140,6 +151,16 @@ const showTab = (name) => {
   }
   if (name === "profile") {
     loadProfile();
+  }
+  if (name === "upload") {
+    if (manualTime && !manualTime.value) {
+      const now = new Date();
+      const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+      manualTime.value = local;
+    }
+    setManualMessage("");
   }
   if (name === "users" && currentUser?.role === "admin") {
     loadUsers();
@@ -190,10 +211,53 @@ const formatDuration = (seconds) => {
   return `${remain}秒`;
 };
 
+const toLocalDatetimeInput = (isoString) => {
+  if (!isoString) return "";
+  const dt = new Date(isoString);
+  const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+};
+
+const formatDurationMinutes = (seconds) => {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) {
+    return "";
+  }
+  return (Number(seconds) / 60).toFixed(1).replace(/\.0$/, "");
+};
+
 const setProfileMessage = (text, tone = "ok") => {
   if (!profileMessage) return;
   profileMessage.textContent = text;
   profileMessage.style.color = tone === "error" ? "#f3b562" : "var(--muted)";
+};
+
+const setManualMessage = (text, tone = "ok") => {
+  if (!manualMessage) return;
+  manualMessage.textContent = text;
+  manualMessage.style.color = tone === "error" ? "#f3b562" : "var(--muted)";
+};
+
+const fillMotionSelect = (selectEl, motions) => {
+  if (!selectEl) return;
+  selectEl.innerHTML = "";
+  motions.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    selectEl.appendChild(opt);
+  });
+};
+
+const ensureMotionOption = (selectEl, value) => {
+  if (!selectEl || !value) return;
+  const exists = Array.from(selectEl.options).some((opt) => opt.value === value);
+  if (!exists) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = value;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = value;
 };
 
 const applyAvatar = (avatar) => {
@@ -326,6 +390,74 @@ const saveProfile = async () => {
   refreshBmi();
 };
 
+const saveManualHistory = async () => {
+  if (!manualMotion) return;
+  const motionType = manualMotion.value;
+  const countValue = manualCount?.value.trim() ?? "";
+  if (!motionType) {
+    setManualMessage("请选择运动类型", "error");
+    return;
+  }
+  if (countValue === "" || Number.isNaN(Number(countValue))) {
+    setManualMessage("请输入次数", "error");
+    return;
+  }
+  const count = Math.max(0, Math.round(Number(countValue)));
+  const durationValue = manualDuration?.value.trim() ?? "";
+  const durationSeconds =
+    durationValue === "" ? null : Math.max(0, Number(durationValue)) * 60;
+  const payload = {
+    motion_type: motionType,
+    count,
+    duration_seconds: durationSeconds,
+    created_at: manualTime?.value || null,
+    stage: manualStage?.value.trim() || null,
+  };
+
+  const res = await apiFetch("/api/history/manual", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    setManualMessage(err.detail || "同步失败", "error");
+    return;
+  }
+  setManualMessage("已同步到历史数据");
+  if (manualCount) manualCount.value = "";
+  if (manualDuration) manualDuration.value = "";
+  if (manualStage) manualStage.value = "";
+  await loadHistory();
+};
+
+const updateHistory = async (id, payload) => {
+  const res = await apiFetch(`/api/history/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    setManualMessage(err.detail || "更新失败", "error");
+    return;
+  }
+  historyEditingId = null;
+  await loadHistory();
+};
+
+const deleteHistory = async (id) => {
+  if (!confirm("确定删除该记录？")) return;
+  const res = await apiFetch(`/api/history/${id}`, { method: "DELETE" });
+  if (!res.ok) {
+    const err = await res.json();
+    setManualMessage(err.detail || "删除失败", "error");
+    return;
+  }
+  historyEditingId = null;
+  await loadHistory();
+};
+
 const resetTiming = () => {
   sessionElapsedMs = 0;
   sessionRunning = false;
@@ -375,13 +507,9 @@ const fetchOptions = async () => {
     modelSelect.appendChild(opt);
   });
 
-  motionSelect.innerHTML = "";
-  motionsData.motions.forEach((name) => {
-    const opt = document.createElement("option");
-    opt.value = name;
-    opt.textContent = name;
-    motionSelect.appendChild(opt);
-  });
+  motionsCache = motionsData.motions || [];
+  fillMotionSelect(motionSelect, motionsCache);
+  fillMotionSelect(manualMotion, motionsCache);
 };
 
 const createSession = async () => {
@@ -849,7 +977,7 @@ const renderHistoryTable = (items) => {
   historyTable.innerHTML = "";
   const header = document.createElement("div");
   header.className = "table-row header";
-  ["日期", "动作类型", "次数", "耗时"].forEach((label) => {
+  ["日期", "动作类型", "次数", "耗时", "操作"].forEach((label) => {
     const cell = document.createElement("div");
     cell.textContent = label;
     header.appendChild(cell);
@@ -859,18 +987,90 @@ const renderHistoryTable = (items) => {
   items.forEach((item) => {
     const row = document.createElement("div");
     row.className = "table-row";
-    const time = new Date(item.created_at).toLocaleString();
-    const duration = formatDuration(item.duration_seconds);
-    [
-      time,
-      item.motion_type,
-      item.count ?? "-",
-      duration,
-    ].forEach((value) => {
-      const cell = document.createElement("div");
-      cell.textContent = value;
-      row.appendChild(cell);
-    });
+    if (historyEditingId === item.id) {
+      const timeCell = document.createElement("div");
+      const timeInput = document.createElement("input");
+      timeInput.type = "datetime-local";
+      timeInput.value = toLocalDatetimeInput(item.created_at);
+      timeCell.appendChild(timeInput);
+
+      const motionCell = document.createElement("div");
+      const motionSelect = document.createElement("select");
+      fillMotionSelect(motionSelect, motionsCache);
+      ensureMotionOption(motionSelect, item.motion_type);
+      motionCell.appendChild(motionSelect);
+
+      const countCell = document.createElement("div");
+      const countInput = document.createElement("input");
+      countInput.type = "number";
+      countInput.min = "0";
+      countInput.value = item.count ?? 0;
+      countCell.appendChild(countInput);
+
+      const durationCell = document.createElement("div");
+      const durationInput = document.createElement("input");
+      durationInput.type = "number";
+      durationInput.min = "0";
+      durationInput.step = "0.1";
+      durationInput.placeholder = "分钟";
+      durationInput.value = formatDurationMinutes(item.duration_seconds);
+      durationCell.appendChild(durationInput);
+
+      const actionsCell = document.createElement("div");
+      actionsCell.className = "table-actions";
+      const btnSave = document.createElement("button");
+      btnSave.className = "btn primary small";
+      btnSave.textContent = "保存";
+      btnSave.addEventListener("click", async () => {
+        const payload = {
+          motion_type: motionSelect.value,
+          count: Number(countInput.value || 0),
+          duration_seconds:
+            durationInput.value === "" ? 0 : Number(durationInput.value) * 60,
+          created_at: timeInput.value || null,
+        };
+        await updateHistory(item.id, payload);
+      });
+      const btnCancel = document.createElement("button");
+      btnCancel.className = "btn ghost small";
+      btnCancel.textContent = "取消";
+      btnCancel.addEventListener("click", () => {
+        historyEditingId = null;
+        renderHistoryTable(historyItemsCache);
+      });
+      actionsCell.appendChild(btnSave);
+      actionsCell.appendChild(btnCancel);
+
+      row.appendChild(timeCell);
+      row.appendChild(motionCell);
+      row.appendChild(countCell);
+      row.appendChild(durationCell);
+      row.appendChild(actionsCell);
+    } else {
+      const time = new Date(item.created_at).toLocaleString();
+      const duration = formatDuration(item.duration_seconds);
+      [time, item.motion_type, item.count ?? "-", duration].forEach((value) => {
+        const cell = document.createElement("div");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      const actionsCell = document.createElement("div");
+      actionsCell.className = "table-actions";
+      const btnEdit = document.createElement("button");
+      btnEdit.className = "btn ghost small";
+      btnEdit.textContent = "编辑";
+      btnEdit.addEventListener("click", () => {
+        historyEditingId = item.id;
+        renderHistoryTable(historyItemsCache);
+      });
+      const btnDelete = document.createElement("button");
+      btnDelete.className = "btn small";
+      btnDelete.textContent = "删除";
+      btnDelete.addEventListener("click", () => deleteHistory(item.id));
+      actionsCell.appendChild(btnEdit);
+      actionsCell.appendChild(btnDelete);
+      row.appendChild(actionsCell);
+    }
     historyTable.appendChild(row);
   });
 };
@@ -883,6 +1083,7 @@ const loadHistory = async () => {
   ]);
   if (listRes.ok) {
     const list = await listRes.json();
+    historyItemsCache = list;
     renderHistoryTable(list);
   }
   if (summaryRes.ok) {
@@ -1051,6 +1252,10 @@ btnProfileSave?.addEventListener("click", async () => {
 profileHeight?.addEventListener("input", refreshBmi);
 profileWeight?.addEventListener("input", refreshBmi);
 profileLevel?.addEventListener("change", refreshBmi);
+
+btnManualSave?.addEventListener("click", async () => {
+  await saveManualHistory();
+});
 
 btnLogout.addEventListener("click", () => {
   localStorage.removeItem("authToken");

@@ -23,6 +23,7 @@
 
       <nav class="tabs">
         <button class="tab-btn active" data-tab="detect">实时识别</button>
+        <button class="tab-btn" data-tab="upload">数据录入</button>
         <button class="tab-btn" data-tab="history">历史数据</button>
         <button class="tab-btn" data-tab="profile">个人中心</button>
         <button class="tab-btn" data-tab="users" id="tab-users-btn">用户管理</button>
@@ -156,6 +157,46 @@
             </div>
             <div class="panel-body">
               <div class="table" id="history-table"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-upload" class="tab-content">
+          <div class="upload-layout">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>运动数据录入</h2>
+              </div>
+              <div class="panel-body">
+                <div class="upload-form">
+                  <div class="upload-grid">
+                    <label>
+                      <span>日期时间</span>
+                      <input type="datetime-local" id="manual-time" />
+                    </label>
+                    <label>
+                      <span>运动类型</span>
+                      <select id="manual-motion"></select>
+                    </label>
+                    <label>
+                      <span>次数</span>
+                      <input type="number" id="manual-count" min="0" placeholder="例如 20" />
+                    </label>
+                    <label>
+                      <span>耗时(分钟)</span>
+                      <input type="number" id="manual-duration" min="0" step="0.1" placeholder="例如 12" />
+                    </label>
+                    <label>
+                      <span>备注/阶段</span>
+                      <input type="text" id="manual-stage" placeholder="可选" />
+                    </label>
+                  </div>
+                  <div class="upload-actions">
+                    <button class="btn primary" id="btn-manual-save" type="button">同步到历史数据</button>
+                    <div class="upload-message" id="manual-message"></div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </section>

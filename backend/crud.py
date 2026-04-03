@@ -64,18 +64,22 @@ def create_history(
     source: str,
     duration_seconds: float | None = None,
     calories: float | None = None,
+    created_at: "datetime | None" = None,
 ) -> WorkoutHistory:
-    record = WorkoutHistory(
-        user_id=user_id,
-        motion_type=motion_type,
-        model_name=model_name,
-        angle=angle,
-        count=count,
-        stage=stage,
-        source=source,
-        duration_seconds=duration_seconds,
-        calories=calories,
-    )
+    record_kwargs = {
+        "user_id": user_id,
+        "motion_type": motion_type,
+        "model_name": model_name,
+        "angle": angle,
+        "count": count,
+        "stage": stage,
+        "source": source,
+        "duration_seconds": duration_seconds,
+        "calories": calories,
+    }
+    if created_at is not None:
+        record_kwargs["created_at"] = created_at
+    record = WorkoutHistory(**record_kwargs)
     db.add(record)
     db.commit()
     db.refresh(record)
@@ -88,3 +92,18 @@ def list_history(db: Session, user: User, limit: int = 100):
         query = query.filter(WorkoutHistory.user_id == user.id)
     query = query.filter(WorkoutHistory.duration_seconds.isnot(None))
     return query.limit(limit).all()
+
+
+def get_history(db: Session, history_id: int) -> Optional[WorkoutHistory]:
+    return db.query(WorkoutHistory).filter(WorkoutHistory.id == history_id).first()
+
+
+def update_history(db: Session, record: WorkoutHistory) -> WorkoutHistory:
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+def delete_history(db: Session, record: WorkoutHistory) -> None:
+    db.delete(record)
+    db.commit()

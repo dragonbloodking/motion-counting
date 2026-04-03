@@ -340,6 +340,7 @@ select,
 input[type="file"],
 input[type="text"],
 input[type="number"],
+input[type="datetime-local"],
 input[type="password"] {
   background: var(--panel-strong);
   color: var(--text);
@@ -617,6 +618,46 @@ input[type="password"] {
   line-height: 1.6;
 }
 
+.upload-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+.upload-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+}
+
+.upload-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.upload-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.upload-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.upload-message {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .bar {
   flex: 1;
   background: rgba(43, 209, 201, 0.3);
@@ -647,13 +688,25 @@ input[type="password"] {
 
 .table-row {
   display: grid;
-  grid-template-columns: 1.6fr 1fr 0.8fr 0.8fr;
+  grid-template-columns: 1.6fr 1fr 0.8fr 0.8fr 1fr;
   gap: 10px;
   font-size: 13px;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.02);
+}
+
+.table-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.table-actions .btn {
+  padding: 6px 10px;
+  font-size: 12px;
 }
 
 .table-row.header {
@@ -761,6 +814,10 @@ input[type="password"] {
   }
 
   .profile-block {
+    grid-template-columns: 1fr;
+  }
+
+  .upload-grid {
     grid-template-columns: 1fr;
   }
 }

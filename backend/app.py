@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -26,18 +26,23 @@ from backend.crud import (
     create_history,
     create_user,
     delete_user,
+    delete_history,
     get_user,
     get_user_by_username,
+    get_history,
     list_history,
     list_users,
     update_user,
+    update_history,
 )
 from backend.db import Base, SessionLocal, engine
 from backend.models import User
 from backend.schemas import (
     HistoryOut,
     HistorySummary,
+    HistoryUpdate,
     LoginRequest,
+    ManualHistoryCreate,
     ProfileOut,
     ProfileResponse,
     ProfileUpdate,
@@ -269,6 +274,23 @@ def build_profile(user: User) -> ProfileOut:
         bmi_tip=bmi_tip,
         created_at=user.created_at,
     )
+
+
+def parse_created_at(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid created_at") from exc
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
 
 
 def _encode_image_rgb_to_base64(img_rgb: np.ndarray) -> str:
@@ -599,6 +621,94 @@ def commit_history(
         calories=calories,
     )
     return record
+
+
+@app.post("/api/history/manual", response_model=HistoryOut)
+def manual_history_create(
+    payload: ManualHistoryCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    motion_type = payload.motion_type.strip() if payload.motion_type else ""
+    if not motion_type:
+        raise HTTPException(status_code=400, detail="motion_type required")
+    count = int(payload.count) if payload.count is not None else 0
+    if count < 0:
+        raise HTTPException(status_code=400, detail="count must be >= 0")
+    duration = payload.duration_seconds
+    if duration is None:
+        duration = 0.0
+    created_at = parse_created_at(payload.created_at)
+    model_name = payload.model_name.strip() if payload.model_name else "manual"
+    calories = estimate_calories(motion_type, count)
+    record = create_history(
+        db,
+        user_id=user.id,
+        motion_type=motion_type,
+        model_name=model_name or "manual",
+        angle=None,
+        count=count,
+        stage=payload.stage,
+        source="manual",
+        duration_seconds=duration,
+        calories=calories,
+        created_at=created_at,
+    )
+    return record
+
+
+@app.put("/api/history/{history_id}", response_model=HistoryOut)
+def history_update(
+    history_id: int,
+    payload: HistoryUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    record = get_history(db, history_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="History not found")
+    if user.role != "admin" and record.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    fields = payload.model_fields_set
+    if "motion_type" in fields and payload.motion_type is not None:
+        motion_type = payload.motion_type.strip()
+        if not motion_type:
+            raise HTTPException(status_code=400, detail="motion_type required")
+        record.motion_type = motion_type
+    if "count" in fields and payload.count is not None:
+        if payload.count < 0:
+            raise HTTPException(status_code=400, detail="count must be >= 0")
+        record.count = int(payload.count)
+    if "duration_seconds" in fields:
+        if payload.duration_seconds is None:
+            record.duration_seconds = None
+        else:
+            record.duration_seconds = max(0.0, float(payload.duration_seconds))
+    if "stage" in fields:
+        record.stage = payload.stage or None
+    if "created_at" in fields:
+        record.created_at = parse_created_at(payload.created_at) or record.created_at
+
+    if "motion_type" in fields or "count" in fields:
+        record.calories = estimate_calories(record.motion_type, record.count or 0)
+
+    return update_history(db, record)
+
+
+@app.delete("/api/history/{history_id}")
+def history_delete(
+    history_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    record = get_history(db, history_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="History not found")
+    if user.role != "admin" and record.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    delete_history(db, record)
+    return {"status": "deleted"}
 
 
 @app.get("/api/history", response_model=list[HistoryOut])

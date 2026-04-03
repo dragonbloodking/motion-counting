@@ -123,4 +123,21 @@ class HistorySummary(BaseModel):
     calories_by_motion: list[MotionCalories]
 
 
+class ManualHistoryCreate(BaseModel):
+    motion_type: str
+    count: int
+    duration_seconds: Optional[float] = None
+    created_at: Optional[str] = None
+    model_name: Optional[str] = None
+    stage: Optional[str] = None
+
+
+class HistoryUpdate(BaseModel):
+    motion_type: Optional[str] = None
+    count: Optional[int] = None
+    duration_seconds: Optional[float] = None
+    created_at: Optional[str] = None
+    stage: Optional[str] = None
+
+
 TokenResponse.model_rebuild()
