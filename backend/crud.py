@@ -62,6 +62,8 @@ def create_history(
     count: int | None,
     stage: str | None,
     source: str,
+    duration_seconds: float | None = None,
+    calories: float | None = None,
 ) -> WorkoutHistory:
     record = WorkoutHistory(
         user_id=user_id,
@@ -71,6 +73,8 @@ def create_history(
         count=count,
         stage=stage,
         source=source,
+        duration_seconds=duration_seconds,
+        calories=calories,
     )
     db.add(record)
     db.commit()
@@ -82,4 +86,5 @@ def list_history(db: Session, user: User, limit: int = 100):
     query = db.query(WorkoutHistory).order_by(WorkoutHistory.created_at.desc())
     if user.role != "admin":
         query = query.filter(WorkoutHistory.user_id == user.id)
+    query = query.filter(WorkoutHistory.duration_seconds.isnot(None))
     return query.limit(limit).all()

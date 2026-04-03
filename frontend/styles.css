@@ -438,12 +438,40 @@ input[type="password"] {
   margin-bottom: 24px;
 }
 
+.history-grid .span-2 {
+  grid-column: span 2;
+}
+
 .chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
   width: 100%;
   height: 240px;
+}
+
+.chart.heatmap {
+  height: 260px;
+}
+
+.chart-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.btn.small {
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
+.btn.small.active {
+  background: rgba(43, 209, 201, 0.12);
+  color: var(--accent);
+  border-color: rgba(43, 209, 201, 0.35);
+}
+
+.calorie-total {
+  font-size: 13px;
+  color: var(--accent);
+  letter-spacing: 0.04em;
 }
 
 .bar {
@@ -476,7 +504,7 @@ input[type="password"] {
 
 .table-row {
   display: grid;
-  grid-template-columns: 1.2fr 1.2fr 0.7fr 0.7fr 0.7fr 0.8fr;
+  grid-template-columns: 1.6fr 1fr 0.8fr 0.8fr;
   gap: 10px;
   font-size: 13px;
   padding: 10px 12px;

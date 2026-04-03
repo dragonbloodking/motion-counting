@@ -31,6 +31,8 @@ class WorkoutHistory(Base):
     count = Column(Integer, nullable=True)
     stage = Column(String(32), nullable=True)
     source = Column(String(32), nullable=False, default="stream")
+    duration_seconds = Column(Float, nullable=True)
+    calories = Column(Float, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     user = relationship("User", back_populates="histories")

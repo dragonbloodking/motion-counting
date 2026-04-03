@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from sqlalchemy import inspect, text
 
 from backend.auth import create_access_token, decode_access_token, verify_password
 from backend.crud import (
@@ -27,6 +28,7 @@ from backend.crud import (
     delete_user,
     get_user,
     get_user_by_username,
+    list_history,
     list_users,
     update_user,
 )
@@ -65,6 +67,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 @app.on_event("startup")
 def on_startup():
     Base.metadata.create_all(bind=engine)
+    ensure_history_columns()
     db = SessionLocal()
     try:
         admin = get_user_by_username(db, "admin")
@@ -120,6 +123,8 @@ class SessionState:
     yolo: yolo_workouts
     count_offset: int = 0
     last_count: int = 0
+    last_angle: Optional[float] = None
+    last_stage: Optional[str] = None
     created_at: float = field(default_factory=time.time)
     lock: threading.Lock = field(default_factory=threading.Lock)
     last_logged_count: Optional[int] = None
@@ -160,6 +165,37 @@ class SessionStore:
 
 
 store = SessionStore()
+
+
+CALORIES_PER_REP = {
+    "俯卧撑": 0.5,
+    "深蹲": 0.4,
+    "引体向上": 0.6,
+    "仰卧起坐": 0.35,
+}
+
+
+def estimate_calories(motion_type: str, count: int) -> float:
+    if count <= 0:
+        return 0.0
+    if not motion_type:
+        return round(count * 0.3, 2)
+    for key, value in CALORIES_PER_REP.items():
+        if key in motion_type:
+            return round(count * value, 2)
+    return round(count * 0.3, 2)
+
+
+def ensure_history_columns():
+    inspector = inspect(engine)
+    if "workout_history" not in inspector.get_table_names():
+        return
+    columns = {col["name"] for col in inspector.get_columns("workout_history")}
+    with engine.begin() as conn:
+        if "duration_seconds" not in columns:
+            conn.execute(text("ALTER TABLE workout_history ADD COLUMN duration_seconds FLOAT"))
+        if "calories" not in columns:
+            conn.execute(text("ALTER TABLE workout_history ADD COLUMN calories FLOAT"))
 
 
 def _encode_image_rgb_to_base64(img_rgb: np.ndarray) -> str:
@@ -263,6 +299,15 @@ class CreateSessionRequest(BaseModel):
     motion_type: str
 
 
+class HistoryCommitRequest(BaseModel):
+    session_id: str
+    duration_seconds: Optional[float] = None
+    count_display: Optional[int] = None
+    angle: Optional[float] = None
+    stage: Optional[str] = None
+    source: str = "stream"
+
+
 @app.post("/api/sessions")
 def create_session(payload: CreateSessionRequest, _: User = Depends(get_current_user)):
     models = yolo_workouts().model_dic
@@ -305,23 +350,13 @@ async def infer_frame(
         angle = angle_data[0] if angle_data else None
         count = count_data[0] if count_data else None
         stage = stage_data[0] if stage_data else None
+        state.last_angle = angle
+        state.last_stage = stage
         if count is not None:
             state.last_count = int(count)
             display_count = state.last_count - state.count_offset
         else:
             display_count = None
-        if count is not None and count != state.last_logged_count:
-            create_history(
-                db,
-                user_id=user.id,
-                motion_type=state.motion_type,
-                model_name=state.model_name,
-                angle=angle,
-                count=int(count),
-                stage=stage,
-                source=source,
-            )
-            state.last_logged_count = int(count)
 
     payload = {
         "angle": angle,
@@ -408,6 +443,39 @@ async def process_video(
     }
 
 
+@app.post("/api/history/commit", response_model=HistoryOut)
+def commit_history(
+    payload: HistoryCommitRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    state = store.get(payload.session_id)
+    count_display = payload.count_display
+    if count_display is None and state.last_count is not None:
+        count_display = state.last_count - state.count_offset
+    if count_display is not None:
+        count_display = int(count_display)
+    angle = payload.angle if payload.angle is not None else state.last_angle
+    stage = payload.stage if payload.stage is not None else state.last_stage
+    calories = estimate_calories(state.motion_type, count_display or 0)
+    duration = payload.duration_seconds
+    if duration is None:
+        duration = max(0.0, time.time() - state.created_at)
+    record = create_history(
+        db,
+        user_id=user.id,
+        motion_type=state.motion_type,
+        model_name=state.model_name,
+        angle=angle,
+        count=count_display,
+        stage=stage,
+        source=payload.source,
+        duration_seconds=duration,
+        calories=calories,
+    )
+    return record
+
+
 @app.get("/api/history", response_model=list[HistoryOut])
 def history_list(
     limit: int = 100,
@@ -424,15 +492,48 @@ def history_summary(
     db: Session = Depends(get_db),
 ):
     records = list_history(db, user, limit=500)
-    daily = {}
-    by_motion = {}
+    today = datetime.utcnow().date()
+    daily_totals: dict[str, int] = {}
+    motion_totals: dict[str, int] = {}
+    motion_calories: dict[str, float] = {}
+    total_calories = 0.0
+
     for item in records:
-        day = item.created_at.strftime("%Y-%m-%d")
-        daily[day] = daily.get(day, 0) + 1
-        by_motion[item.motion_type] = by_motion.get(item.motion_type, 0) + 1
-    daily_list = [{"date": k, "total": v} for k, v in sorted(daily.items())]
-    motion_list = [{"motion_type": k, "total": v} for k, v in sorted(by_motion.items())]
-    return {"daily": daily_list, "by_motion": motion_list}
+        day = item.created_at.date().strftime("%Y-%m-%d")
+        count = item.count or 0
+        daily_totals[day] = daily_totals.get(day, 0) + count
+        motion_totals[item.motion_type] = motion_totals.get(item.motion_type, 0) + count
+        calories = item.calories if item.calories is not None else estimate_calories(
+            item.motion_type, count
+        )
+        motion_calories[item.motion_type] = motion_calories.get(item.motion_type, 0.0) + calories
+        total_calories += calories
+
+    daily_list = []
+    for offset in range(29, -1, -1):
+        day = today - timedelta(days=offset)
+        key = day.strftime("%Y-%m-%d")
+        daily_list.append({"date": key, "total": daily_totals.get(key, 0)})
+
+    heatmap_list = []
+    for offset in range(364, -1, -1):
+        day = today - timedelta(days=offset)
+        key = day.strftime("%Y-%m-%d")
+        heatmap_list.append({"date": key, "total": daily_totals.get(key, 0)})
+
+    motion_list = [{"motion_type": k, "total": v} for k, v in sorted(motion_totals.items())]
+    motion_calorie_list = [
+        {"motion_type": k, "total": round(v, 2)}
+        for k, v in sorted(motion_calories.items())
+    ]
+
+    return {
+        "daily": daily_list,
+        "by_motion": motion_list,
+        "heatmap": heatmap_list,
+        "calories_total": round(total_calories, 2),
+        "calories_by_motion": motion_calorie_list,
+    }
 
 
 @app.get("/")

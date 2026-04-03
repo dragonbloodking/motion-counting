@@ -50,6 +50,8 @@ class HistoryOut(BaseModel):
     count: Optional[int] = None
     stage: Optional[str] = None
     source: str
+    duration_seconds: Optional[float] = None
+    calories: Optional[float] = None
     created_at: datetime
 
     class Config:
@@ -66,9 +68,17 @@ class MotionCount(BaseModel):
     total: int
 
 
+class MotionCalories(BaseModel):
+    motion_type: str
+    total: float
+
+
 class HistorySummary(BaseModel):
     daily: list[DailyCount]
     by_motion: list[MotionCount]
+    heatmap: list[DailyCount]
+    calories_total: float
+    calories_by_motion: list[MotionCalories]
 
 
 TokenResponse.model_rebuild()

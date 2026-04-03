@@ -101,6 +101,10 @@
               </div>
 
               <div class="block">
+                <button class="btn primary" id="btn-complete">完成记录</button>
+              </div>
+
+              <div class="block">
                 <button class="btn ghost" id="btn-reset">计数清零</button>
               </div>
 
@@ -117,17 +121,30 @@
             <div class="panel">
               <div class="panel-head">
                 <h2>次数趋势</h2>
+                <div class="chart-actions">
+                  <button class="btn ghost small active" id="trend-7" type="button">近7天</button>
+                  <button class="btn ghost small" id="trend-30" type="button">近30天</button>
+                </div>
               </div>
               <div class="panel-body">
-                <div class="chart" id="chart-daily"></div>
+                <div class="chart echarts" id="chart-trend"></div>
               </div>
             </div>
             <div class="panel">
               <div class="panel-head">
-                <h2>项目分布</h2>
+                <h2>卡路里统计</h2>
+                <div class="calorie-total" id="calorie-total">0 kcal</div>
               </div>
               <div class="panel-body">
-                <div class="chart" id="chart-motion"></div>
+                <div class="chart echarts" id="chart-calories"></div>
+              </div>
+            </div>
+            <div class="panel span-2">
+              <div class="panel-head">
+                <h2>训练热力图</h2>
+              </div>
+              <div class="panel-body">
+                <div class="chart echarts heatmap" id="chart-heatmap"></div>
               </div>
             </div>
           </div>
@@ -183,6 +200,7 @@
     </section>
 
     <canvas id="capture-canvas"></canvas>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
     <script src="/static/app.js"></script>
   </body>
 </html>

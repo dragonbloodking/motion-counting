@@ -5,6 +5,7 @@ const btnConnect = document.getElementById("btn-connect");
 const btnCamera = document.getElementById("btn-camera");
 const btnStop = document.getElementById("btn-stop");
 const btnReset = document.getElementById("btn-reset");
+const btnComplete = document.getElementById("btn-complete");
 const btnFile = document.getElementById("btn-file");
 const fileName = document.getElementById("file-name");
 const inputVideo = document.getElementById("input-video");
@@ -39,8 +40,12 @@ const userActive = document.getElementById("user-active");
 const btnUserSave = document.getElementById("btn-user-save");
 const btnUserClear = document.getElementById("btn-user-clear");
 
-const chartDaily = document.getElementById("chart-daily");
-const chartMotion = document.getElementById("chart-motion");
+const chartTrendEl = document.getElementById("chart-trend");
+const chartHeatmapEl = document.getElementById("chart-heatmap");
+const chartCaloriesEl = document.getElementById("chart-calories");
+const calorieTotalEl = document.getElementById("calorie-total");
+const trend7Btn = document.getElementById("trend-7");
+const trend30Btn = document.getElementById("trend-30");
 const historyTable = document.getElementById("history-table");
 
 let sessionId = null;
@@ -51,6 +56,22 @@ let lastInputUrl = null;
 let lastSource = "未启用";
 let authToken = localStorage.getItem("authToken") || null;
 let currentUser = null;
+let isPaused = false;
+let sessionElapsedMs = 0;
+let sessionRunning = false;
+let sessionStartAt = null;
+let sessionHasBegun = false;
+let currentAngle = null;
+let currentStage = null;
+let currentCountDisplay = null;
+let trendChart = null;
+let heatmapChart = null;
+let calorieChart = null;
+let historyDaily = [];
+let historyHeatmap = [];
+let historyCalories = { total: 0, by_motion: [] };
+let trendRange = 7;
+let chartsReady = false;
 
 const log = (message) => {
   const line = document.createElement("div");
@@ -127,6 +148,49 @@ const setInputMode = (mode) => {
   }
 };
 
+const formatDuration = (seconds) => {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) {
+    return "--";
+  }
+  const total = Math.max(0, Math.round(Number(seconds)));
+  const minutes = Math.floor(total / 60);
+  const remain = total % 60;
+  if (minutes > 0) {
+    return `${minutes}分${String(remain).padStart(2, "0")}秒`;
+  }
+  return `${remain}秒`;
+};
+
+const resetTiming = () => {
+  sessionElapsedMs = 0;
+  sessionRunning = false;
+  sessionStartAt = null;
+  sessionHasBegun = false;
+};
+
+const startTiming = () => {
+  if (!sessionRunning) {
+    sessionRunning = true;
+    sessionStartAt = performance.now();
+  }
+};
+
+const pauseTiming = () => {
+  if (sessionRunning && sessionStartAt !== null) {
+    sessionElapsedMs += performance.now() - sessionStartAt;
+  }
+  sessionRunning = false;
+  sessionStartAt = null;
+};
+
+const getDurationSeconds = () => {
+  let total = sessionElapsedMs;
+  if (sessionRunning && sessionStartAt !== null) {
+    total += performance.now() - sessionStartAt;
+  }
+  return Math.max(0, Math.round(total / 1000));
+};
+
 const fetchOptions = async () => {
   const [modelsRes, motionsRes] = await Promise.all([
     apiFetch("/api/models"),
@@ -191,6 +255,7 @@ const stopFrameLoop = () => {
 
 const stopAll = () => {
   stopFrameLoop();
+  pauseTiming();
   if (stream) {
     stream.getTracks().forEach((track) => track.stop());
     stream = null;
@@ -207,6 +272,15 @@ const stopAll = () => {
   inputSource.textContent = "未启用";
   lastSource = "未启用";
   setOutputMode("none");
+  resetTiming();
+  isPaused = false;
+  btnStop.textContent = "停止";
+  currentAngle = null;
+  currentStage = null;
+  currentCountDisplay = null;
+  statAngle.textContent = "--";
+  statCount.textContent = "--";
+  statStage.textContent = "--";
   log("已停止输入");
 };
 
@@ -250,10 +324,15 @@ const captureFrame = async () => {
     lastInputUrl = inputUrl;
     inputImage.src = inputUrl;
     setInputMode("image");
+    currentAngle = data.angle;
+    currentStage = data.stage || null;
+    currentCountDisplay = data.count_display !== null ? data.count_display : null;
     statAngle.textContent = data.angle !== null ? data.angle.toFixed(2) : "--";
     statCount.textContent =
       data.count_display !== null ? data.count_display : "--";
     statStage.textContent = data.stage || "--";
+    sessionHasBegun = true;
+    startTiming();
   } catch (err) {
     URL.revokeObjectURL(inputUrl);
     setStatus("推理异常", "error");
@@ -266,6 +345,40 @@ const captureFrame = async () => {
 const startFrameLoop = () => {
   stopFrameLoop();
   frameTimer = setInterval(captureFrame, 200);
+};
+
+const pauseRecognition = () => {
+  if (!frameTimer && !stream && !inputVideo.src) return;
+  stopFrameLoop();
+  inputVideo.pause();
+  pauseTiming();
+  isPaused = true;
+  btnStop.textContent = "继续";
+  setStatus("已暂停");
+  log("已暂停");
+};
+
+const resumeRecognition = async () => {
+  if (lastSource === "未启用") return;
+  try {
+    if (lastSource === "camera") {
+      if (!stream) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        inputVideo.srcObject = stream;
+      }
+    }
+    if (inputVideo.src || inputVideo.srcObject) {
+      await inputVideo.play();
+    }
+    startFrameLoop();
+    isPaused = false;
+    btnStop.textContent = "停止";
+    setStatus("识别中");
+    log("已继续");
+  } catch (err) {
+    setStatus("恢复失败", "error");
+    log(err.message || "恢复失败");
+  }
 };
 
 const loadUsers = async () => {
@@ -396,21 +509,164 @@ const deleteUser = async (id) => {
   await loadUsers();
 };
 
-const renderBars = (container, labels, values) => {
-  container.innerHTML = "";
+const initCharts = () => {
+  if (chartsReady) return;
+  if (!window.echarts) return;
+  if (chartTrendEl && !trendChart) {
+    trendChart = echarts.init(chartTrendEl);
+  }
+  if (chartHeatmapEl && !heatmapChart) {
+    heatmapChart = echarts.init(chartHeatmapEl);
+  }
+  if (chartCaloriesEl && !calorieChart) {
+    calorieChart = echarts.init(chartCaloriesEl);
+  }
+  window.addEventListener("resize", () => {
+    trendChart?.resize();
+    heatmapChart?.resize();
+    calorieChart?.resize();
+  });
+  chartsReady = true;
+};
+
+const renderTrend = () => {
+  if (!trendChart) return;
+  const slice = historyDaily.slice(-trendRange);
+  const labels = slice.map((item) => item.date.slice(5));
+  const values = slice.map((item) => item.total);
   if (values.length === 0) {
-    container.textContent = "暂无数据";
+    trendChart.clear();
+    trendChart.setOption({
+      title: {
+        text: "暂无数据",
+        left: "center",
+        top: "center",
+        textStyle: { color: "#9aa9bd", fontSize: 14, fontWeight: "normal" },
+      },
+    });
     return;
   }
-  const max = Math.max(...values, 1);
-  labels.forEach((label, idx) => {
-    const bar = document.createElement("div");
-    bar.className = "bar";
-    bar.style.height = `${Math.max((values[idx] / max) * 100, 5)}%`;
-    const text = document.createElement("span");
-    text.textContent = label;
-    bar.appendChild(text);
-    container.appendChild(bar);
+  trendChart.setOption({
+    grid: { left: 30, right: 18, top: 24, bottom: 24 },
+    xAxis: {
+      type: "category",
+      data: labels,
+      axisLabel: { color: "#9aa9bd" },
+      axisLine: { lineStyle: { color: "rgba(255,255,255,0.1)" } },
+    },
+    yAxis: {
+      type: "value",
+      axisLabel: { color: "#9aa9bd" },
+      splitLine: { lineStyle: { color: "rgba(255,255,255,0.06)" } },
+    },
+    tooltip: { trigger: "axis" },
+    series: [
+      {
+        type: "line",
+        data: values,
+        smooth: true,
+        symbol: "circle",
+        symbolSize: 6,
+        lineStyle: { color: "#2bd1c9", width: 2 },
+        areaStyle: { color: "rgba(43, 209, 201, 0.18)" },
+      },
+    ],
+  });
+};
+
+const renderHeatmap = () => {
+  if (!heatmapChart) return;
+  const data = historyHeatmap.map((item) => [item.date, item.total]);
+  if (data.length === 0) {
+    heatmapChart.clear();
+    heatmapChart.setOption({
+      title: {
+        text: "暂无数据",
+        left: "center",
+        top: "center",
+        textStyle: { color: "#9aa9bd", fontSize: 14, fontWeight: "normal" },
+      },
+    });
+    return;
+  }
+  const values = data.map((item) => item[1]);
+  const maxValue = Math.max(...values, 1);
+  const startDate = data[0][0];
+  const endDate = data[data.length - 1][0];
+  heatmapChart.setOption({
+    tooltip: {
+      position: "top",
+      formatter: (params) => `${params.value[0]}：${params.value[1]} 次`,
+    },
+    visualMap: {
+      min: 0,
+      max: maxValue,
+      type: "piecewise",
+      orient: "horizontal",
+      left: "center",
+      bottom: 0,
+      textStyle: { color: "#9aa9bd" },
+    },
+    calendar: {
+      range: [startDate, endDate],
+      cellSize: [16, 16],
+      itemStyle: { borderColor: "rgba(255,255,255,0.08)" },
+      splitLine: { lineStyle: { color: "rgba(255,255,255,0.05)" } },
+      dayLabel: { color: "#9aa9bd" },
+      monthLabel: { color: "#9aa9bd" },
+      yearLabel: { color: "#9aa9bd" },
+    },
+    series: [
+      {
+        type: "heatmap",
+        coordinateSystem: "calendar",
+        data,
+      },
+    ],
+  });
+};
+
+const renderCalories = () => {
+  if (!calorieChart) return;
+  const names = historyCalories.by_motion.map((item) => item.motion_type);
+  const values = historyCalories.by_motion.map((item) => item.total);
+  if (calorieTotalEl) {
+    calorieTotalEl.textContent = `${historyCalories.total.toFixed(1)} kcal`;
+  }
+  if (names.length === 0) {
+    calorieChart.clear();
+    calorieChart.setOption({
+      title: {
+        text: "暂无数据",
+        left: "center",
+        top: "center",
+        textStyle: { color: "#9aa9bd", fontSize: 14, fontWeight: "normal" },
+      },
+    });
+    return;
+  }
+  calorieChart.setOption({
+    grid: { left: 40, right: 16, top: 24, bottom: 40 },
+    xAxis: {
+      type: "category",
+      data: names,
+      axisLabel: { color: "#9aa9bd", rotate: 20 },
+      axisLine: { lineStyle: { color: "rgba(255,255,255,0.1)" } },
+    },
+    yAxis: {
+      type: "value",
+      axisLabel: { color: "#9aa9bd" },
+      splitLine: { lineStyle: { color: "rgba(255,255,255,0.06)" } },
+    },
+    tooltip: { trigger: "axis" },
+    series: [
+      {
+        type: "bar",
+        data: values,
+        itemStyle: { color: "rgba(43, 209, 201, 0.7)" },
+        barWidth: 24,
+      },
+    ],
   });
 };
 
@@ -418,7 +674,7 @@ const renderHistoryTable = (items) => {
   historyTable.innerHTML = "";
   const header = document.createElement("div");
   header.className = "table-row header";
-  ["时间", "项目", "模型", "计数", "阶段", "来源"].forEach((label) => {
+  ["日期", "动作类型", "次数", "耗时"].forEach((label) => {
     const cell = document.createElement("div");
     cell.textContent = label;
     header.appendChild(cell);
@@ -429,13 +685,12 @@ const renderHistoryTable = (items) => {
     const row = document.createElement("div");
     row.className = "table-row";
     const time = new Date(item.created_at).toLocaleString();
+    const duration = formatDuration(item.duration_seconds);
     [
       time,
       item.motion_type,
-      item.model_name,
       item.count ?? "-",
-      item.stage ?? "-",
-      item.source || "-",
+      duration,
     ].forEach((value) => {
       const cell = document.createElement("div");
       cell.textContent = value;
@@ -446,6 +701,7 @@ const renderHistoryTable = (items) => {
 };
 
 const loadHistory = async () => {
+  initCharts();
   const [listRes, summaryRes] = await Promise.all([
     apiFetch("/api/history?limit=50"),
     apiFetch("/api/history/summary"),
@@ -456,13 +712,15 @@ const loadHistory = async () => {
   }
   if (summaryRes.ok) {
     const summary = await summaryRes.json();
-    const dailyLabels = summary.daily.map((item) => item.date.slice(5));
-    const dailyValues = summary.daily.map((item) => item.total);
-    renderBars(chartDaily, dailyLabels, dailyValues);
-
-    const motionLabels = summary.by_motion.map((item) => item.motion_type);
-    const motionValues = summary.by_motion.map((item) => item.total);
-    renderBars(chartMotion, motionLabels, motionValues);
+    historyDaily = summary.daily || [];
+    historyHeatmap = summary.heatmap || [];
+    historyCalories = {
+      total: summary.calories_total || 0,
+      by_motion: summary.calories_by_motion || [],
+    };
+    renderTrend();
+    renderHeatmap();
+    renderCalories();
   }
 };
 
@@ -478,6 +736,15 @@ btnConnect.addEventListener("click", async () => {
 btnCamera.addEventListener("click", async () => {
   try {
     await ensureSession();
+    resetTiming();
+    isPaused = false;
+    btnStop.textContent = "停止";
+    currentAngle = null;
+    currentStage = null;
+    currentCountDisplay = null;
+    statAngle.textContent = "--";
+    statCount.textContent = "--";
+    statStage.textContent = "--";
     stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
     inputVideo.srcObject = stream;
     await inputVideo.play();
@@ -486,6 +753,7 @@ btnCamera.addEventListener("click", async () => {
     lastSource = "camera";
     setOutputMode("none");
     startFrameLoop();
+    setStatus("识别中");
     log("摄像头已启动");
   } catch (err) {
     setStatus("摄像头启动失败", "error");
@@ -493,14 +761,57 @@ btnCamera.addEventListener("click", async () => {
   }
 });
 
-btnStop.addEventListener("click", () => {
-  stopAll();
+btnStop.addEventListener("click", async () => {
+  if (lastSource === "未启用") return;
+  if (isPaused) {
+    await resumeRecognition();
+  } else {
+    pauseRecognition();
+  }
 });
 
 btnReset.addEventListener("click", async () => {
   if (!sessionId) return;
   await apiFetch(`/api/sessions/${sessionId}/reset`, { method: "POST" });
+  currentCountDisplay = 0;
+  statCount.textContent = "0";
   log("计数已清零");
+});
+
+btnComplete.addEventListener("click", async () => {
+  if (!sessionId) {
+    setStatus("未连接", "error");
+    return;
+  }
+  if (!sessionHasBegun) {
+    setStatus("暂无识别数据", "error");
+    return;
+  }
+  const payload = {
+    session_id: sessionId,
+    duration_seconds: getDurationSeconds(),
+    count_display: currentCountDisplay ?? 0,
+    angle: currentAngle,
+    stage: currentStage,
+    source: lastSource,
+  };
+  const res = await apiFetch("/api/history/commit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    setStatus(err.detail || "提交失败", "error");
+    return;
+  }
+  await apiFetch(`/api/sessions/${sessionId}/reset`, { method: "POST" });
+  resetTiming();
+  currentCountDisplay = 0;
+  statCount.textContent = "0";
+  setStatus("记录已保存");
+  log("训练记录已保存");
+  await loadHistory();
 });
 
 videoFileInput.addEventListener("change", async (event) => {
@@ -510,6 +821,15 @@ videoFileInput.addEventListener("change", async (event) => {
     fileName.textContent = file.name;
   }
   await ensureSession();
+  resetTiming();
+  isPaused = false;
+  btnStop.textContent = "停止";
+  currentAngle = null;
+  currentStage = null;
+  currentCountDisplay = null;
+  statAngle.textContent = "--";
+  statCount.textContent = "--";
+  statStage.textContent = "--";
   const url = URL.createObjectURL(file);
   inputVideo.srcObject = null;
   inputVideo.src = url;
@@ -519,6 +839,7 @@ videoFileInput.addEventListener("change", async (event) => {
   lastSource = "video";
   setOutputMode("none");
   startFrameLoop();
+  setStatus("识别中");
   log(`加载视频: ${file.name}`);
 });
 
@@ -546,14 +867,26 @@ tabButtons.forEach((btn) => {
   btn.addEventListener("click", () => showTab(btn.dataset.tab));
 });
 
+const setTrendRange = (range) => {
+  trendRange = range;
+  trend7Btn?.classList.toggle("active", range === 7);
+  trend30Btn?.classList.toggle("active", range === 30);
+  renderTrend();
+};
+
+trend7Btn?.addEventListener("click", () => setTrendRange(7));
+trend30Btn?.addEventListener("click", () => setTrendRange(30));
+
 modelSelect.addEventListener("change", () => {
   sessionId = null;
   setStatus("未连接");
+  resetTiming();
 });
 
 motionSelect.addEventListener("change", () => {
   sessionId = null;
   setStatus("未连接");
+  resetTiming();
 });
 
 window.addEventListener("load", async () => {
@@ -574,6 +907,7 @@ window.addEventListener("load", async () => {
     usersTabButton.classList.add("hidden");
   }
   await fetchOptions();
+  initCharts();
   setInputMode("none");
   setOutputMode("none");
   inputSource.textContent = lastSource;
