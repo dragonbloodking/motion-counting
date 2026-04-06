@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import inspect, text
 
 from backend.auth import create_access_token, decode_access_token, get_password_hash, verify_password
@@ -36,8 +36,12 @@ from backend.crud import (
     update_history,
 )
 from backend.db import Base, SessionLocal, engine
-from backend.models import User
+from backend.models import CommunityComment, CommunityLike, CommunityPost, User
 from backend.schemas import (
+    CommunityCommentCreate,
+    CommunityCommentOut,
+    CommunityPostCreate,
+    CommunityPostOut,
     HistoryOut,
     HistorySummary,
     HistoryUpdate,
@@ -70,6 +74,7 @@ app.add_middleware(
 )
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+BEIJING_TZ = timezone(timedelta(hours=8))
 
 
 @app.on_event("startup")
@@ -289,8 +294,52 @@ def parse_created_at(value: str | None) -> datetime | None:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid created_at") from exc
     if dt.tzinfo is not None:
-        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        dt = dt.astimezone(BEIJING_TZ).replace(tzinfo=None)
     return dt
+
+
+def can_delete_comment(user: User, comment: CommunityComment) -> bool:
+    return (
+        user.role == "admin"
+        or comment.user_id == user.id
+        or (comment.post is not None and comment.post.user_id == user.id)
+    )
+
+
+def serialize_comment(user: User, comment: CommunityComment) -> CommunityCommentOut:
+    return CommunityCommentOut(
+        id=comment.id,
+        post_id=comment.post_id,
+        user_id=comment.user_id,
+        username=comment.user.username if comment.user else f"User-{comment.user_id}",
+        user_avatar=comment.user.avatar if comment.user else None,
+        content=comment.content,
+        created_at=comment.created_at,
+        can_delete=can_delete_comment(user, comment),
+    )
+
+
+def serialize_post(user: User, post: CommunityPost) -> CommunityPostOut:
+    comments_sorted = sorted(post.comments or [], key=lambda item: item.created_at)
+    liked_by_me = any(like.user_id == user.id for like in (post.likes or []))
+    return CommunityPostOut(
+        id=post.id,
+        user_id=post.user_id,
+        username=post.user.username if post.user else f"User-{post.user_id}",
+        user_avatar=post.user.avatar if post.user else None,
+        content=post.content,
+        shared_history_id=post.shared_history_id,
+        shared_motion_type=post.shared_motion_type,
+        shared_count=post.shared_count,
+        shared_duration_seconds=post.shared_duration_seconds,
+        shared_created_at=post.shared_created_at,
+        like_count=len(post.likes or []),
+        comment_count=len(comments_sorted),
+        liked_by_me=liked_by_me,
+        can_delete=(user.role == "admin" or post.user_id == user.id),
+        created_at=post.created_at,
+        comments=[serialize_comment(user, comment) for comment in comments_sorted],
+    )
 
 
 def _encode_image_rgb_to_base64(img_rgb: np.ndarray) -> str:
@@ -431,7 +480,7 @@ def users_delete(
 
 @app.get("/api/models")
 def list_models(_: User = Depends(get_current_user)):
-    model_names = list(yolo_workouts().model_dic.keys())
+    model_names = [name for name in yolo_workouts().model_dic.keys() if name.startswith(".pt")]
     return {"models": model_names}
 
 
@@ -727,7 +776,7 @@ def history_summary(
     db: Session = Depends(get_db),
 ):
     records = list_history(db, user, limit=500)
-    today = datetime.utcnow().date()
+    today = datetime.now(BEIJING_TZ).date()
     daily_totals: dict[str, int] = {}
     motion_totals: dict[str, int] = {}
     motion_calories: dict[str, float] = {}
@@ -769,6 +818,168 @@ def history_summary(
         "calories_total": round(total_calories, 2),
         "calories_by_motion": motion_calorie_list,
     }
+
+
+@app.get("/api/community/posts", response_model=list[CommunityPostOut])
+def community_posts(
+    limit: int = 20,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    limit = min(max(limit, 1), 100)
+    posts = (
+        db.query(CommunityPost)
+        .options(
+            joinedload(CommunityPost.user),
+            joinedload(CommunityPost.likes),
+            joinedload(CommunityPost.comments).joinedload(CommunityComment.user),
+        )
+        .order_by(CommunityPost.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return [serialize_post(user, post) for post in posts]
+
+
+@app.post("/api/community/posts", response_model=CommunityPostOut)
+def community_post_create(
+    payload: CommunityPostCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    content = (payload.content or "").strip()
+    history_record = None
+    if payload.history_id is not None:
+        history_record = get_history(db, payload.history_id)
+        if history_record is None:
+            raise HTTPException(status_code=404, detail="History not found")
+        if user.role != "admin" and history_record.user_id != user.id:
+            raise HTTPException(status_code=403, detail="Forbidden")
+
+    if not content and history_record is None:
+        raise HTTPException(status_code=400, detail="content or history_id required")
+
+    post = CommunityPost(
+        user_id=user.id,
+        content=content or None,
+    )
+    if history_record is not None:
+        post.shared_history_id = history_record.id
+        post.shared_motion_type = history_record.motion_type
+        post.shared_count = history_record.count
+        post.shared_duration_seconds = history_record.duration_seconds
+        post.shared_created_at = history_record.created_at
+
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+
+    post = (
+        db.query(CommunityPost)
+        .options(
+            joinedload(CommunityPost.user),
+            joinedload(CommunityPost.likes),
+            joinedload(CommunityPost.comments).joinedload(CommunityComment.user),
+        )
+        .filter(CommunityPost.id == post.id)
+        .first()
+    )
+    return serialize_post(user, post)
+
+
+@app.delete("/api/community/posts/{post_id}")
+def community_post_delete(
+    post_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    post = db.query(CommunityPost).filter(CommunityPost.id == post_id).first()
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+    if user.role != "admin" and post.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    db.query(CommunityLike).filter(CommunityLike.post_id == post.id).delete(
+        synchronize_session=False
+    )
+    db.query(CommunityComment).filter(CommunityComment.post_id == post.id).delete(
+        synchronize_session=False
+    )
+    db.delete(post)
+    db.commit()
+    return {"status": "deleted"}
+
+
+@app.post("/api/community/posts/{post_id}/like")
+def community_post_like_toggle(
+    post_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    post = db.query(CommunityPost).filter(CommunityPost.id == post_id).first()
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+
+    like = (
+        db.query(CommunityLike)
+        .filter(CommunityLike.post_id == post_id, CommunityLike.user_id == user.id)
+        .first()
+    )
+    liked = False
+    if like is None:
+        db.add(CommunityLike(post_id=post_id, user_id=user.id))
+        liked = True
+    else:
+        db.delete(like)
+        liked = False
+    db.commit()
+    like_count = db.query(CommunityLike).filter(CommunityLike.post_id == post_id).count()
+    return {"liked": liked, "like_count": like_count}
+
+
+@app.post("/api/community/posts/{post_id}/comments", response_model=CommunityCommentOut)
+def community_comment_create(
+    post_id: int,
+    payload: CommunityCommentCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    post = db.query(CommunityPost).filter(CommunityPost.id == post_id).first()
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+    content = payload.content.strip() if payload.content else ""
+    if not content:
+        raise HTTPException(status_code=400, detail="content required")
+    comment = CommunityComment(post_id=post_id, user_id=user.id, content=content)
+    db.add(comment)
+    db.commit()
+    comment = (
+        db.query(CommunityComment)
+        .options(joinedload(CommunityComment.user), joinedload(CommunityComment.post))
+        .filter(CommunityComment.id == comment.id)
+        .first()
+    )
+    return serialize_comment(user, comment)
+
+
+@app.delete("/api/community/comments/{comment_id}")
+def community_comment_delete(
+    comment_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    comment = (
+        db.query(CommunityComment)
+        .options(joinedload(CommunityComment.post))
+        .filter(CommunityComment.id == comment_id)
+        .first()
+    )
+    if comment is None:
+        raise HTTPException(status_code=404, detail="Comment not found")
+    if not can_delete_comment(user, comment):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    db.delete(comment)
+    db.commit()
+    return {"status": "deleted"}
 
 
 @app.get("/")

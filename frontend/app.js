@@ -73,6 +73,15 @@ const manualDuration = document.getElementById("manual-duration");
 const manualStage = document.getElementById("manual-stage");
 const btnManualSave = document.getElementById("btn-manual-save");
 const manualMessage = document.getElementById("manual-message");
+const communityContent = document.getElementById("community-content");
+const communityHistorySelect = document.getElementById("community-history-select");
+const btnCommunityPost = document.getElementById("btn-community-post");
+const communityMessage = document.getElementById("community-message");
+const communityFeed = document.getElementById("community-feed");
+const communityContentCount = document.getElementById("community-content-count");
+const communityFilterAll = document.getElementById("community-filter-all");
+const communityFilterMine = document.getElementById("community-filter-mine");
+const btnCommunityRefresh = document.getElementById("btn-community-refresh");
 
 let sessionId = null;
 let stream = null;
@@ -103,10 +112,14 @@ let avatarDirty = false;
 let historyEditingId = null;
 let motionsCache = [];
 let historyItemsCache = [];
+let communityPosts = [];
+let communityFilter = "all";
 
 const log = (message) => {
   const line = document.createElement("div");
-  line.textContent = `${new Date().toLocaleTimeString()} · ${message}`;
+  const p = getBeijingParts(new Date());
+  const stamp = p ? `${p.hour}:${p.minute}:${p.second}` : "--:--:--";
+  line.textContent = `${stamp} · ${message}`;
   logBody.prepend(line);
 };
 
@@ -149,16 +162,16 @@ const showTab = (name) => {
       }, 50);
     });
   }
+  if (name === "community") {
+    setCommunityMessage("");
+    loadCommunity();
+  }
   if (name === "profile") {
     loadProfile();
   }
   if (name === "upload") {
     if (manualTime && !manualTime.value) {
-      const now = new Date();
-      const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 16);
-      manualTime.value = local;
+      manualTime.value = beijingNowInputValue();
     }
     setManualMessage("");
   }
@@ -211,11 +224,75 @@ const formatDuration = (seconds) => {
   return `${remain}秒`;
 };
 
+const parseApiDate = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  if (typeof value !== "string") return null;
+  if (/[zZ]|[+-]\d{2}:\d{2}$/.test(value)) {
+    return new Date(value);
+  }
+  const match = value.match(
+    /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/
+  );
+  if (!match) {
+    return new Date(value);
+  }
+  const [, y, mo, d, h, mi, s = "0"] = match;
+  const utcMs = Date.UTC(
+    Number(y),
+    Number(mo) - 1,
+    Number(d),
+    Number(h) - 8,
+    Number(mi),
+    Number(s)
+  );
+  return new Date(utcMs);
+};
+
+const getBeijingParts = (dateLike) => {
+  const date = parseApiDate(dateLike);
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    hour12: false,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(date);
+  const map = {};
+  parts.forEach((item) => {
+    if (item.type !== "literal") {
+      map[item.type] = item.value;
+    }
+  });
+  return map;
+};
+
+const formatTime = (value) => {
+  const p = getBeijingParts(value);
+  if (!p) return "-";
+  return `${p.year}/${p.month}/${p.day} ${p.hour}:${p.minute}:${p.second}`;
+};
+
+const formatDate = (value) => {
+  const p = getBeijingParts(value);
+  if (!p) return "-";
+  return `${p.year}-${p.month}-${p.day}`;
+};
+
+const beijingNowInputValue = () => {
+  const p = getBeijingParts(new Date());
+  if (!p) return "";
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+};
+
 const toLocalDatetimeInput = (isoString) => {
-  if (!isoString) return "";
-  const dt = new Date(isoString);
-  const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 16);
+  const p = getBeijingParts(isoString);
+  if (!p) return "";
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 };
 
 const formatDurationMinutes = (seconds) => {
@@ -235,6 +312,24 @@ const setManualMessage = (text, tone = "ok") => {
   if (!manualMessage) return;
   manualMessage.textContent = text;
   manualMessage.style.color = tone === "error" ? "#f3b562" : "var(--muted)";
+};
+
+const setCommunityMessage = (text, tone = "ok") => {
+  if (!communityMessage) return;
+  communityMessage.textContent = text;
+  communityMessage.style.color = tone === "error" ? "#f3b562" : "var(--muted)";
+};
+
+const setCommunityFilter = (filter) => {
+  communityFilter = filter === "mine" ? "mine" : "all";
+  communityFilterAll?.classList.toggle("active", communityFilter === "all");
+  communityFilterMine?.classList.toggle("active", communityFilter === "mine");
+};
+
+const updateCommunityContentCount = () => {
+  if (!communityContentCount || !communityContent) return;
+  const length = (communityContent.value || "").trim().length;
+  communityContentCount.textContent = `${length}/280`;
 };
 
 const fillMotionSelect = (selectEl, motions) => {
@@ -456,6 +551,275 @@ const deleteHistory = async (id) => {
   }
   historyEditingId = null;
   await loadHistory();
+};
+
+const renderAvatar = (container, avatar) => {
+  container.textContent = "头像";
+  if (!avatar) return;
+  const img = document.createElement("img");
+  img.src = avatar;
+  img.alt = "avatar";
+  container.textContent = "";
+  container.appendChild(img);
+};
+
+const loadCommunityHistoryOptions = async () => {
+  if (!communityHistorySelect) return;
+  const selected = communityHistorySelect.value;
+  const res = await apiFetch("/api/history?limit=100");
+  if (!res.ok) return;
+  const list = await res.json();
+  communityHistorySelect.innerHTML = "";
+  const first = document.createElement("option");
+  first.value = "";
+  first.textContent = "不关联";
+  communityHistorySelect.appendChild(first);
+  list.forEach((item) => {
+    const opt = document.createElement("option");
+    opt.value = String(item.id);
+    const timeText = formatDate(item.created_at);
+    opt.textContent = `${timeText} · ${item.motion_type} · ${item.count ?? 0}次`;
+    communityHistorySelect.appendChild(opt);
+  });
+  if (selected) {
+    communityHistorySelect.value = selected;
+  }
+};
+
+const renderCommunityFeed = () => {
+  if (!communityFeed) return;
+  communityFeed.innerHTML = "";
+  const posts =
+    communityFilter === "mine"
+      ? communityPosts.filter((item) => item.user_id === currentUser?.id)
+      : communityPosts;
+  if (!posts.length) {
+    const empty = document.createElement("div");
+    empty.className = "community-empty";
+    empty.textContent =
+      communityFilter === "mine"
+        ? "你还没有发布动态，先去分享一条训练记录吧。"
+        : "暂无动态，发布第一条训练分享吧。";
+    communityFeed.appendChild(empty);
+    return;
+  }
+
+  posts.forEach((post) => {
+    const card = document.createElement("div");
+    card.className = "post-card";
+
+    const head = document.createElement("div");
+    head.className = "post-head";
+    const userWrap = document.createElement("div");
+    userWrap.className = "post-user";
+    const avatar = document.createElement("div");
+    avatar.className = "post-avatar";
+    renderAvatar(avatar, post.user_avatar);
+    const meta = document.createElement("div");
+    meta.className = "post-meta";
+    const name = document.createElement("div");
+    name.className = "post-name";
+    name.textContent = post.username;
+    const time = document.createElement("div");
+    time.className = "post-time";
+    time.textContent = formatTime(post.created_at);
+    meta.appendChild(name);
+    meta.appendChild(time);
+    userWrap.appendChild(avatar);
+    userWrap.appendChild(meta);
+    head.appendChild(userWrap);
+    if (post.can_delete) {
+      const btnDelete = document.createElement("button");
+      btnDelete.className = "btn ghost small";
+      btnDelete.textContent = "删除";
+      btnDelete.addEventListener("click", async () => {
+        await deleteCommunityPost(post.id);
+      });
+      head.appendChild(btnDelete);
+    }
+    card.appendChild(head);
+
+    if (post.content) {
+      const content = document.createElement("div");
+      content.className = "post-content";
+      content.textContent = post.content;
+      card.appendChild(content);
+    }
+
+    if (post.shared_motion_type) {
+      const share = document.createElement("div");
+      share.className = "post-share";
+      const entries = [
+        ["动作", post.shared_motion_type],
+        ["次数", `${post.shared_count ?? 0}次`],
+        ["耗时", formatDuration(post.shared_duration_seconds)],
+        ["训练日期", formatTime(post.shared_created_at)],
+      ];
+      entries.forEach(([label, value]) => {
+        const item = document.createElement("div");
+        item.className = "post-share-item";
+        const l = document.createElement("div");
+        l.className = "post-share-label";
+        l.textContent = label;
+        const v = document.createElement("div");
+        v.className = "post-share-value";
+        v.textContent = value;
+        item.appendChild(l);
+        item.appendChild(v);
+        share.appendChild(item);
+      });
+      card.appendChild(share);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "post-actions";
+    const btnLike = document.createElement("button");
+    btnLike.className = `btn small ${post.liked_by_me ? "primary" : "ghost"}`;
+    btnLike.textContent = `点赞 ${post.like_count}`;
+    btnLike.addEventListener("click", async () => {
+      await toggleCommunityLike(post.id);
+    });
+    actions.appendChild(btnLike);
+    card.appendChild(actions);
+
+    const comments = document.createElement("div");
+    comments.className = "post-comments";
+    (post.comments || []).forEach((comment) => {
+      const row = document.createElement("div");
+      row.className = "comment-row";
+      const contentWrap = document.createElement("div");
+      contentWrap.className = "comment-content";
+      const author = document.createElement("div");
+      author.className = "comment-author";
+      author.textContent = comment.username;
+      const text = document.createElement("div");
+      text.className = "comment-text";
+      text.textContent = comment.content;
+      const cTime = document.createElement("div");
+      cTime.className = "comment-time";
+      cTime.textContent = formatTime(comment.created_at);
+      contentWrap.appendChild(author);
+      contentWrap.appendChild(text);
+      contentWrap.appendChild(cTime);
+      row.appendChild(contentWrap);
+      if (comment.can_delete) {
+        const del = document.createElement("button");
+        del.className = "btn ghost small";
+        del.textContent = "删";
+        del.addEventListener("click", async () => {
+          await deleteCommunityComment(comment.id);
+        });
+        row.appendChild(del);
+      }
+      comments.appendChild(row);
+    });
+
+    const compose = document.createElement("div");
+    compose.className = "comment-compose";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "写评论...";
+    const send = document.createElement("button");
+    send.className = "btn small";
+    send.textContent = "发送";
+    send.addEventListener("click", async () => {
+      await createCommunityComment(post.id, input.value);
+      input.value = "";
+    });
+    compose.appendChild(input);
+    compose.appendChild(send);
+    comments.appendChild(compose);
+
+    card.appendChild(comments);
+    communityFeed.appendChild(card);
+  });
+};
+
+const loadCommunityPosts = async () => {
+  const res = await apiFetch("/api/community/posts?limit=30");
+  if (!res.ok) {
+    setCommunityMessage("社区动态加载失败", "error");
+    return;
+  }
+  communityPosts = await res.json();
+  renderCommunityFeed();
+};
+
+const loadCommunity = async () => {
+  setCommunityFilter(communityFilter);
+  updateCommunityContentCount();
+  await Promise.all([loadCommunityPosts(), loadCommunityHistoryOptions()]);
+};
+
+const createCommunityPost = async () => {
+  const content = communityContent?.value.trim() || "";
+  const historyValue = communityHistorySelect?.value || "";
+  const payload = {
+    content: content || null,
+    history_id: historyValue ? Number(historyValue) : null,
+  };
+  const res = await apiFetch("/api/community/posts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    setCommunityMessage(err.detail || "发布失败", "error");
+    return;
+  }
+  if (communityContent) communityContent.value = "";
+  if (communityHistorySelect) communityHistorySelect.value = "";
+  updateCommunityContentCount();
+  setCommunityMessage("发布成功");
+  await loadCommunityPosts();
+};
+
+const toggleCommunityLike = async (postId) => {
+  const res = await apiFetch(`/api/community/posts/${postId}/like`, { method: "POST" });
+  if (!res.ok) {
+    const err = await res.json();
+    setCommunityMessage(err.detail || "点赞失败", "error");
+    return;
+  }
+  await loadCommunityPosts();
+};
+
+const createCommunityComment = async (postId, text) => {
+  const content = (text || "").trim();
+  if (!content) return;
+  const res = await apiFetch(`/api/community/posts/${postId}/comments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    setCommunityMessage(err.detail || "评论失败", "error");
+    return;
+  }
+  await loadCommunityPosts();
+};
+
+const deleteCommunityPost = async (postId) => {
+  if (!confirm("确定删除这条动态？")) return;
+  const res = await apiFetch(`/api/community/posts/${postId}`, { method: "DELETE" });
+  if (!res.ok) {
+    const err = await res.json();
+    setCommunityMessage(err.detail || "删除失败", "error");
+    return;
+  }
+  await loadCommunityPosts();
+};
+
+const deleteCommunityComment = async (commentId) => {
+  const res = await apiFetch(`/api/community/comments/${commentId}`, { method: "DELETE" });
+  if (!res.ok) {
+    const err = await res.json();
+    setCommunityMessage(err.detail || "删除评论失败", "error");
+    return;
+  }
+  await loadCommunityPosts();
 };
 
 const resetTiming = () => {
@@ -1047,7 +1411,7 @@ const renderHistoryTable = (items) => {
       row.appendChild(durationCell);
       row.appendChild(actionsCell);
     } else {
-      const time = new Date(item.created_at).toLocaleString();
+      const time = formatTime(item.created_at);
       const duration = formatDuration(item.duration_seconds);
       [time, item.motion_type, item.count ?? "-", duration].forEach((value) => {
         const cell = document.createElement("div");
@@ -1257,6 +1621,30 @@ btnManualSave?.addEventListener("click", async () => {
   await saveManualHistory();
 });
 
+btnCommunityPost?.addEventListener("click", async () => {
+  await createCommunityPost();
+});
+
+communityContent?.addEventListener("input", () => {
+  updateCommunityContentCount();
+});
+
+communityFilterAll?.addEventListener("click", () => {
+  setCommunityFilter("all");
+  renderCommunityFeed();
+});
+
+communityFilterMine?.addEventListener("click", () => {
+  setCommunityFilter("mine");
+  renderCommunityFeed();
+});
+
+btnCommunityRefresh?.addEventListener("click", async () => {
+  setCommunityMessage("正在刷新...");
+  await loadCommunity();
+  setCommunityMessage("已刷新");
+});
+
 btnLogout.addEventListener("click", () => {
   localStorage.removeItem("authToken");
   window.location.href = "/";
@@ -1315,6 +1703,10 @@ window.addEventListener("load", async () => {
     usersTabButton.classList.add("hidden");
   }
   await fetchOptions();
+  if (manualTime && !manualTime.value) {
+    manualTime.value = beijingNowInputValue();
+  }
+  updateCommunityContentCount();
   initCharts();
   await loadProfile();
   setInputMode("none");

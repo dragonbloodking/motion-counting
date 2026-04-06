@@ -25,6 +25,7 @@
         <button class="tab-btn active" data-tab="detect">实时识别</button>
         <button class="tab-btn" data-tab="upload">数据录入</button>
         <button class="tab-btn" data-tab="history">历史数据</button>
+        <button class="tab-btn" data-tab="community">社区互动</button>
         <button class="tab-btn" data-tab="profile">个人中心</button>
         <button class="tab-btn" data-tab="users" id="tab-users-btn">用户管理</button>
       </nav>
@@ -157,6 +158,63 @@
             </div>
             <div class="panel-body">
               <div class="table" id="history-table"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-community" class="tab-content">
+          <div class="community-layout">
+            <aside class="community-side">
+              <div class="panel community-compose-panel">
+                <div class="panel-head">
+                  <h2>发布动态</h2>
+                </div>
+                <div class="panel-body">
+                  <div class="community-compose">
+                    <textarea id="community-content" rows="5" maxlength="280" placeholder="分享今天的训练感受..."></textarea>
+                    <div class="community-content-meta">
+                      <span id="community-content-count">0/280</span>
+                    </div>
+                    <div class="community-share-row">
+                      <label for="community-history-select">关联训练记录</label>
+                      <select id="community-history-select">
+                        <option value="">不关联</option>
+                      </select>
+                    </div>
+                    <div class="community-compose-actions">
+                      <button class="btn primary" id="btn-community-post" type="button">发布动态</button>
+                      <div class="community-message" id="community-message"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel community-tips-panel">
+                <div class="panel-head">
+                  <h2>互动提示</h2>
+                </div>
+                <div class="panel-body">
+                  <div class="community-tips">
+                    <div>1. 动态可发文字，也可绑定训练记录。</div>
+                    <div>2. 优先分享动作、次数、耗时等关键指标。</div>
+                    <div>3. 保持友善交流，避免刷屏。</div>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            <div class="panel community-feed-panel">
+              <div class="panel-head">
+                <h2>社区动态</h2>
+                <div class="community-feed-toolbar">
+                  <button class="btn ghost small active" id="community-filter-all" type="button">全部</button>
+                  <button class="btn ghost small" id="community-filter-mine" type="button">我的</button>
+                  <button class="btn ghost small" id="btn-community-refresh" type="button">刷新</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="community-feed" id="community-feed"></div>
+              </div>
             </div>
           </div>
         </section>

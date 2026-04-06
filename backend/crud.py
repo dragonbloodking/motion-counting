@@ -3,7 +3,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from backend.auth import get_password_hash
-from backend.models import User, WorkoutHistory
+from backend.models import CommunityComment, CommunityLike, CommunityPost, User, WorkoutHistory
 from backend.schemas import UserCreate, UserUpdate
 
 
@@ -48,6 +48,25 @@ def update_user(db: Session, user: User, payload: UserUpdate) -> User:
 
 
 def delete_user(db: Session, user: User) -> None:
+    post_ids = [
+        post_id for (post_id,) in db.query(CommunityPost.id).filter(CommunityPost.user_id == user.id).all()
+    ]
+    if post_ids:
+        db.query(CommunityLike).filter(CommunityLike.post_id.in_(post_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(CommunityComment).filter(CommunityComment.post_id.in_(post_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(CommunityPost).filter(CommunityPost.id.in_(post_ids)).delete(
+            synchronize_session=False
+        )
+    db.query(CommunityLike).filter(CommunityLike.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    db.query(CommunityComment).filter(CommunityComment.user_id == user.id).delete(
+        synchronize_session=False
+    )
     db.query(WorkoutHistory).filter(WorkoutHistory.user_id == user.id).delete()
     db.delete(user)
     db.commit()

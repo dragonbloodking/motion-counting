@@ -140,4 +140,43 @@ class HistoryUpdate(BaseModel):
     stage: Optional[str] = None
 
 
+class CommunityCommentCreate(BaseModel):
+    content: str
+
+
+class CommunityPostCreate(BaseModel):
+    content: Optional[str] = None
+    history_id: Optional[int] = None
+
+
+class CommunityCommentOut(BaseModel):
+    id: int
+    post_id: int
+    user_id: int
+    username: str
+    user_avatar: Optional[str] = None
+    content: str
+    created_at: datetime
+    can_delete: bool
+
+
+class CommunityPostOut(BaseModel):
+    id: int
+    user_id: int
+    username: str
+    user_avatar: Optional[str] = None
+    content: Optional[str] = None
+    shared_history_id: Optional[int] = None
+    shared_motion_type: Optional[str] = None
+    shared_count: Optional[int] = None
+    shared_duration_seconds: Optional[float] = None
+    shared_created_at: Optional[datetime] = None
+    like_count: int
+    comment_count: int
+    liked_by_me: bool
+    can_delete: bool
+    created_at: datetime
+    comments: list[CommunityCommentOut]
+
+
 TokenResponse.model_rebuild()
