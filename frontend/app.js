@@ -114,6 +114,8 @@ let motionsCache = [];
 let historyItemsCache = [];
 let communityPosts = [];
 let communityFilter = "all";
+let commentVisibleMap = {};
+const COMMENT_PAGE_SIZE = 5;
 
 const log = (message) => {
   const line = document.createElement("div");
@@ -553,12 +555,36 @@ const deleteHistory = async (id) => {
   await loadHistory();
 };
 
-const renderAvatar = (container, avatar) => {
-  container.textContent = "头像";
-  if (!avatar) return;
+const normalizeAvatarSrc = (avatar) => {
+  if (!avatar || typeof avatar !== "string") return "";
+  const raw = avatar.trim();
+  if (!raw) return "";
+  if (
+    raw.startsWith("data:image") ||
+    raw.startsWith("http://") ||
+    raw.startsWith("https://") ||
+    raw.startsWith("blob:")
+  ) {
+    return raw;
+  }
+  const base64Like = /^[A-Za-z0-9+/=\r\n]+$/.test(raw) && raw.length > 80;
+  if (base64Like) {
+    return `data:image/png;base64,${raw.replace(/\s+/g, "")}`;
+  }
+  return raw;
+};
+
+const renderAvatar = (container, avatar, username = "") => {
+  const fallback = (username || "用户").trim().slice(0, 1) || "U";
+  container.textContent = fallback;
+  const src = normalizeAvatarSrc(avatar);
+  if (!src) return;
   const img = document.createElement("img");
-  img.src = avatar;
+  img.src = src;
   img.alt = "avatar";
+  img.onerror = () => {
+    container.textContent = fallback;
+  };
   container.textContent = "";
   container.appendChild(img);
 };
@@ -614,7 +640,7 @@ const renderCommunityFeed = () => {
     userWrap.className = "post-user";
     const avatar = document.createElement("div");
     avatar.className = "post-avatar";
-    renderAvatar(avatar, post.user_avatar);
+    renderAvatar(avatar, post.user_avatar, post.username);
     const meta = document.createElement("div");
     meta.className = "post-meta";
     const name = document.createElement("div");
@@ -684,23 +710,36 @@ const renderCommunityFeed = () => {
 
     const comments = document.createElement("div");
     comments.className = "post-comments";
-    (post.comments || []).forEach((comment) => {
+    const allComments = post.comments || [];
+    const shownCount = commentVisibleMap[post.id] ?? Math.min(COMMENT_PAGE_SIZE, allComments.length);
+    commentVisibleMap[post.id] = shownCount;
+
+    allComments.slice(0, shownCount).forEach((comment) => {
       const row = document.createElement("div");
       row.className = "comment-row";
+
+      const cAvatar = document.createElement("div");
+      cAvatar.className = "post-avatar comment-avatar";
+      renderAvatar(cAvatar, comment.user_avatar, comment.username);
+
       const contentWrap = document.createElement("div");
       contentWrap.className = "comment-content";
+      const metaRow = document.createElement("div");
+      metaRow.className = "comment-meta";
       const author = document.createElement("div");
       author.className = "comment-author";
       author.textContent = comment.username;
-      const text = document.createElement("div");
-      text.className = "comment-text";
-      text.textContent = comment.content;
       const cTime = document.createElement("div");
       cTime.className = "comment-time";
       cTime.textContent = formatTime(comment.created_at);
-      contentWrap.appendChild(author);
+      const text = document.createElement("div");
+      text.className = "comment-text";
+      text.textContent = comment.content;
+      metaRow.appendChild(author);
+      metaRow.appendChild(cTime);
+      contentWrap.appendChild(metaRow);
       contentWrap.appendChild(text);
-      contentWrap.appendChild(cTime);
+      row.appendChild(cAvatar);
       row.appendChild(contentWrap);
       if (comment.can_delete) {
         const del = document.createElement("button");
@@ -713,6 +752,37 @@ const renderCommunityFeed = () => {
       }
       comments.appendChild(row);
     });
+
+    if (allComments.length > shownCount) {
+      const moreWrap = document.createElement("div");
+      moreWrap.className = "comment-more-wrap";
+      const moreBtn = document.createElement("button");
+      moreBtn.className = "btn ghost small comment-more";
+      moreBtn.type = "button";
+      moreBtn.textContent = `查看更多评论 (${shownCount}/${allComments.length})`;
+      moreBtn.addEventListener("click", () => {
+        commentVisibleMap[post.id] = Math.min(
+          allComments.length,
+          shownCount + COMMENT_PAGE_SIZE
+        );
+        renderCommunityFeed();
+      });
+      moreWrap.appendChild(moreBtn);
+      comments.appendChild(moreWrap);
+    } else if (allComments.length > COMMENT_PAGE_SIZE) {
+      const collapseWrap = document.createElement("div");
+      collapseWrap.className = "comment-more-wrap";
+      const collapseBtn = document.createElement("button");
+      collapseBtn.className = "btn ghost small comment-more";
+      collapseBtn.type = "button";
+      collapseBtn.textContent = "收起评论";
+      collapseBtn.addEventListener("click", () => {
+        commentVisibleMap[post.id] = COMMENT_PAGE_SIZE;
+        renderCommunityFeed();
+      });
+      collapseWrap.appendChild(collapseBtn);
+      comments.appendChild(collapseWrap);
+    }
 
     const compose = document.createElement("div");
     compose.className = "comment-compose";
@@ -742,6 +812,17 @@ const loadCommunityPosts = async () => {
     return;
   }
   communityPosts = await res.json();
+  const nextVisible = {};
+  communityPosts.forEach((post) => {
+    const total = (post.comments || []).length;
+    const prev = commentVisibleMap[post.id];
+    if (typeof prev === "number") {
+      nextVisible[post.id] = Math.min(Math.max(prev, COMMENT_PAGE_SIZE), total);
+    } else {
+      nextVisible[post.id] = Math.min(COMMENT_PAGE_SIZE, total);
+    }
+  });
+  commentVisibleMap = nextVisible;
   renderCommunityFeed();
 };
 

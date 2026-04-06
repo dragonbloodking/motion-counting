@@ -290,27 +290,58 @@
                 <h2>健康档案</h2>
               </div>
               <div class="panel-body">
-                <div class="health-grid">
-                  <select id="profile-gender">
-                    <option value="">性别</option>
-                    <option value="男">男</option>
-                    <option value="女">女</option>
-                  </select>
-                  <input type="number" id="profile-height" placeholder="身高(cm)" />
-                  <input type="number" id="profile-weight" placeholder="体重(kg)" />
-                  <input type="number" id="profile-age" placeholder="年龄" />
-                  <select id="profile-level">
-                    <option value="">运动基础</option>
-                    <option value="初级">初级</option>
-                    <option value="中级">中级</option>
-                    <option value="高级">高级</option>
-                  </select>
-                </div>
-                <div class="bmi-card">
-                  <div class="bmi-title">BMI 评估</div>
-                  <div class="bmi-value" id="bmi-value">--</div>
-                  <div class="bmi-level" id="bmi-level">--</div>
-                  <div class="bmi-tip" id="bmi-tip">填写身高体重后自动生成评价。</div>
+                <div class="health-layout">
+                  <div class="health-grid">
+                    <label class="health-field">
+                      <span class="health-label">性别</span>
+                      <select id="profile-gender">
+                        <option value="">请选择</option>
+                        <option value="男">男</option>
+                        <option value="女">女</option>
+                      </select>
+                    </label>
+
+                    <label class="health-field">
+                      <span class="health-label">身高</span>
+                      <div class="health-control">
+                        <input type="number" id="profile-height" placeholder="请输入身高" />
+                        <span class="health-unit">cm</span>
+                      </div>
+                    </label>
+
+                    <label class="health-field">
+                      <span class="health-label">体重</span>
+                      <div class="health-control">
+                        <input type="number" id="profile-weight" placeholder="请输入体重" />
+                        <span class="health-unit">kg</span>
+                      </div>
+                    </label>
+
+                    <label class="health-field">
+                      <span class="health-label">年龄</span>
+                      <div class="health-control">
+                        <input type="number" id="profile-age" placeholder="请输入年龄" />
+                        <span class="health-unit">岁</span>
+                      </div>
+                    </label>
+
+                    <label class="health-field span-2">
+                      <span class="health-label">运动基础</span>
+                      <select id="profile-level">
+                        <option value="">请选择（初级 / 中级 / 高级）</option>
+                        <option value="初级">初级</option>
+                        <option value="中级">中级</option>
+                        <option value="高级">高级</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div class="bmi-card">
+                    <div class="bmi-title">BMI 评估</div>
+                    <div class="bmi-value" id="bmi-value">--</div>
+                    <div class="bmi-level" id="bmi-level">--</div>
+                    <div class="bmi-tip" id="bmi-tip">填写身高体重后自动生成评价。</div>
+                  </div>
                 </div>
               </div>
             </div>

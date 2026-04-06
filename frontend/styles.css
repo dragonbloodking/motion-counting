@@ -279,16 +279,16 @@ body {
   padding: 12px;
 }
 
-.panel video,
-.panel img {
+.panel-body > video,
+.panel-body > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: none;
 }
 
-.panel video.active,
-.panel img.active {
+.panel-body > video.active,
+.panel-body > img.active {
   display: block;
 }
 
@@ -582,12 +582,53 @@ textarea {
   color: var(--muted);
 }
 
+.health-layout {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.2fr 0.95fr;
+  gap: 16px;
+  align-items: stretch;
+}
+
 .health-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   width: 100%;
-  margin-bottom: 18px;
+}
+
+.health-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.health-field.span-2 {
+  grid-column: span 2;
+}
+
+.health-label {
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+.health-control {
+  position: relative;
+}
+
+.health-control input {
+  padding-right: 46px;
+}
+
+.health-unit {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
 }
 
 .bmi-card {
@@ -599,6 +640,11 @@ textarea {
   flex-direction: column;
   gap: 8px;
   width: 100%;
+}
+
+#tab-profile .panel-body {
+  align-items: stretch;
+  justify-content: stretch;
 }
 
 .bmi-title {
@@ -755,19 +801,31 @@ textarea {
 }
 
 .post-card {
-  border: 1px solid var(--border);
+  border: 1px solid rgba(86, 111, 153, 0.34);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.02);
-  padding: 12px;
+  background: linear-gradient(
+    180deg,
+    rgba(22, 38, 63, 0.78) 0%,
+    rgba(18, 30, 50, 0.66) 100%
+  );
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  gap: 12px;
+  box-shadow: 0 10px 28px rgba(2, 10, 22, 0.34);
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .post-card:hover {
-  border-color: rgba(43, 209, 201, 0.35);
-  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(43, 209, 201, 0.5);
+  background: linear-gradient(
+    180deg,
+    rgba(25, 46, 74, 0.84) 0%,
+    rgba(20, 35, 58, 0.76) 100%
+  );
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(5, 17, 36, 0.45);
 }
 
 .post-head {
@@ -780,21 +838,23 @@ textarea {
 .post-user {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .post-avatar {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  border: 1px solid var(--border);
+  border: 1px solid rgba(43, 209, 201, 0.35);
   overflow: hidden;
-  background: rgba(43, 209, 201, 0.08);
+  background: linear-gradient(135deg, rgba(43, 209, 201, 0.24), rgba(22, 43, 71, 0.85));
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--muted);
-  font-size: 10px;
+  color: #d7e2f3;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
 }
 
 .post-avatar img {
@@ -806,11 +866,12 @@ textarea {
 .post-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  line-height: 1.2;
 }
 
 .post-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -855,54 +916,88 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid rgba(67, 92, 130, 0.35);
+  border-radius: 10px;
+  background: rgba(8, 16, 29, 0.42);
 }
 
 .post-comments {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  border: 1px solid rgba(67, 92, 130, 0.32);
+  border-radius: 12px;
+  padding: 10px;
+  background: rgba(8, 15, 28, 0.36);
 }
 
 .comment-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  border: 1px solid var(--border);
+  gap: 10px;
+  border: 1px solid rgba(90, 111, 148, 0.26);
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 10px;
   background: rgba(255, 255, 255, 0.02);
 }
 
+.comment-avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 11px;
+}
+
 .comment-content {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.comment-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .comment-author {
   font-size: 12px;
-  color: var(--muted);
+  color: #cad7ee;
 }
 
 .comment-text {
   font-size: 13px;
   color: var(--text);
   white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .comment-time {
   font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .comment-compose {
   display: flex;
   gap: 8px;
+  margin-top: 2px;
 }
 
 .comment-compose input {
   flex: 1;
+}
+
+.comment-more-wrap {
+  display: flex;
+}
+
+.comment-more {
+  border-style: dashed;
 }
 
 .community-tips {
@@ -1078,6 +1173,10 @@ textarea {
     grid-template-columns: 1fr;
   }
 
+  .health-layout {
+    grid-template-columns: 1fr;
+  }
+
   .community-layout {
     grid-template-columns: 1fr;
   }
@@ -1088,6 +1187,14 @@ textarea {
 
   .post-share {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .health-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .health-field.span-2 {
+    grid-column: auto;
   }
 }
 
