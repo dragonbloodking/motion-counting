@@ -10,35 +10,64 @@
     <div class="shell">
       <section id="auth-view" class="auth-view">
         <div class="auth-left">
-          <div class="brand">
-            <div class="brand-title">运动项目姿态估计识别计数系统</div>
-            <div class="brand-subtitle">基于深度学习的姿态估计与运动计数</div>
+          <div class="auth-hero">
+            <div class="hero-badge">YOLO11 POSE ESTIMATION</div>
+            <div class="auth-title">
+              运动项目
+              <span>姿态估计识别计数系统</span>
+            </div>
+            <div class="auth-copy">
+              <p>基于深度学习的姿态估计与运动计数，为您提供实时的动作指导与精准的数据反馈。</p>
+            </div>
+            <div class="auth-feature-grid">
+              <div class="auth-feature-card">
+                <div class="feature-icon">⚒</div>
+                <div class="feature-title">俯卧撑</div>
+                <div class="feature-text">实时检测深度与支撑角度</div>
+              </div>
+              <div class="auth-feature-card">
+                <div class="feature-icon">🏃</div>
+                <div class="feature-title">深蹲</div>
+                <div class="feature-text">智能纠正重心与膝盖偏移</div>
+              </div>
+              <div class="auth-feature-card">
+                <div class="feature-icon">↟</div>
+                <div class="feature-title">引体向上</div>
+                <div class="feature-text">分析背部肌肉激活与拉升行程</div>
+              </div>
+            </div>
           </div>
-          <div class="auth-copy">
-            <p>统一管理：模型推理、用户权限与历史数据分析。</p>
-            <p>推荐使用管理员账号初始化系统，再创建普通用户。</p>
-          </div>
-          <div class="auth-foot">YOLO11 Pose · AIGym · FastAPI</div>
         </div>
         <div class="auth-right">
           <div class="auth-card">
-            <div class="auth-tabs">
-              <button class="auth-tab active" data-auth="register">注册</button>
-              <button class="auth-tab" data-auth="login">登录</button>
+            <div class="auth-card-head">
+              <div class="auth-card-title" id="auth-card-title">账号登录</div>
+              <div class="auth-card-subtitle" id="auth-card-subtitle">请输入您的账号和密码</div>
             </div>
-            <form id="register-form" class="auth-form">
-              <input type="text" id="register-username" placeholder="用户名" />
-              <input type="text" id="register-fullname" placeholder="姓名（可选）" />
-              <input type="password" id="register-password" placeholder="密码" />
-              <input type="password" id="register-password2" placeholder="确认密码" />
-              <button class="btn primary" id="btn-register" type="button">注册</button>
-            </form>
-            <form id="login-form" class="auth-form hidden">
-              <input type="text" id="login-username" placeholder="用户名" />
-              <input type="password" id="login-password" placeholder="密码" />
+            <form id="login-form" class="auth-form">
+              <label class="auth-field-label" for="login-username">用户名</label>
+              <input type="text" id="login-username" placeholder="请输入您的用户名" />
+              <label class="auth-field-label" for="login-password">密码</label>
+              <input type="password" id="login-password" placeholder="••••••••" />
               <button class="btn primary" id="btn-login" type="button">登录</button>
             </form>
-            <div class="auth-info" id="login-info">未登录</div>
+            <form id="register-form" class="auth-form hidden">
+              <label class="auth-field-label" for="register-username">用户名</label>
+              <input type="text" id="register-username" placeholder="请输入您的用户名" />
+              <label class="auth-field-label" for="register-fullname">姓名</label>
+              <input type="text" id="register-fullname" placeholder="请输入姓名（可选）" />
+              <label class="auth-field-label" for="register-password">密码</label>
+              <input type="password" id="register-password" placeholder="请设置密码" />
+              <label class="auth-field-label" for="register-password2">确认密码</label>
+              <input type="password" id="register-password2" placeholder="请再次输入密码" />
+              <button class="btn primary" id="btn-register" type="button">注册</button>
+            </form>
+            <div class="auth-switch">
+              <div class="auth-switch-text" id="auth-switch-text">还没有账号？</div>
+              <button class="btn ghost auth-switch-btn" id="btn-switch-auth" type="button">注册</button>
+            </div>
+            <div class="auth-security">🔒 安全神经链接已加密</div>
+            <div class="auth-info" id="login-info"></div>
           </div>
         </div>
       </section>

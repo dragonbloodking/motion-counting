@@ -140,6 +140,105 @@ class HistoryUpdate(BaseModel):
     stage: Optional[str] = None
 
 
+class WorkoutPlanItemInput(BaseModel):
+    motion_type: str
+    target_count: int
+
+
+class WorkoutPlanCreate(BaseModel):
+    name: str
+    week_start: int = 0
+    items: list[WorkoutPlanItemInput] = Field(default_factory=list)
+
+
+class WorkoutPlanUpdate(BaseModel):
+    name: Optional[str] = None
+    week_start: Optional[int] = None
+    items: Optional[list[WorkoutPlanItemInput]] = None
+
+
+class WorkoutPlanItemOut(BaseModel):
+    id: int
+    motion_type: str
+    target_count: int
+
+    class Config:
+        from_attributes = True
+
+
+class WorkoutPlanOut(BaseModel):
+    id: int
+    user_id: int
+    name: str
+    week_start: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    items: list[WorkoutPlanItemOut] = Field(default_factory=list)
+
+    class Config:
+        from_attributes = True
+
+
+class WorkoutPlanProgressItem(BaseModel):
+    motion_type: str
+    target_count: int
+    completed_count: int
+    completion_rate: float
+    achieved: bool
+
+
+class WorkoutPlanProgressOut(BaseModel):
+    plan_id: int
+    week_start_at: datetime
+    week_end_at: datetime
+    total_completion_rate: float
+    total_completed_count: int
+    total_target_count: int
+    items: list[WorkoutPlanProgressItem] = Field(default_factory=list)
+
+
+class WorkoutPlanCurrentOut(BaseModel):
+    plan: Optional[WorkoutPlanOut] = None
+    progress: Optional[WorkoutPlanProgressOut] = None
+
+
+class LLMConversationCreate(BaseModel):
+    title: Optional[str] = None
+
+
+class LLMConversationOut(BaseModel):
+    id: int
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    last_message_at: Optional[datetime] = None
+    message_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class LLMMessageOut(BaseModel):
+    id: int
+    conversation_id: int
+    role: str
+    content: str
+    model: Optional[str] = None
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    finish_reason: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class LLMChatStreamRequest(BaseModel):
+    conversation_id: int
+    message: str
+
+
 class CommunityCommentCreate(BaseModel):
     content: str
 
@@ -177,6 +276,49 @@ class CommunityPostOut(BaseModel):
     can_delete: bool
     created_at: datetime
     comments: list[CommunityCommentOut]
+
+
+class AnnouncementCreate(BaseModel):
+    title: str
+    content: str
+
+
+class AnnouncementUpdate(BaseModel):
+    title: Optional[str] = None
+    content: Optional[str] = None
+
+
+class AnnouncementOut(BaseModel):
+    id: int
+    title: str
+    content: str
+    status: str
+    is_deleted: bool
+    created_by: int
+    created_at: datetime
+    updated_at: datetime
+    published_at: Optional[datetime] = None
+    read_by_me: bool = False
+
+    class Config:
+        from_attributes = True
+
+
+class LeaderboardEntry(BaseModel):
+    rank: Optional[int] = None
+    user_id: int
+    username: str
+    avatar: Optional[str] = None
+    total_count: int
+    last_training_at: Optional[datetime] = None
+
+
+class LeaderboardResponse(BaseModel):
+    period: str
+    limit: int
+    top: list[LeaderboardEntry]
+    me: LeaderboardEntry
+    updated_at: datetime
 
 
 TokenResponse.model_rebuild()

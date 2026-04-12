@@ -3,7 +3,19 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from backend.auth import get_password_hash
-from backend.models import CommunityComment, CommunityLike, CommunityPost, User, WorkoutHistory
+from backend.models import (
+    Announcement,
+    AnnouncementRead,
+    CommunityComment,
+    CommunityLike,
+    CommunityPost,
+    LLMConversation,
+    LLMMessage,
+    WorkoutPlan,
+    WorkoutPlanItem,
+    User,
+    WorkoutHistory,
+)
 from backend.schemas import UserCreate, UserUpdate
 
 
@@ -67,6 +79,43 @@ def delete_user(db: Session, user: User) -> None:
     db.query(CommunityComment).filter(CommunityComment.user_id == user.id).delete(
         synchronize_session=False
     )
+    db.query(AnnouncementRead).filter(AnnouncementRead.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    announcement_ids = [
+        announcement_id
+        for (announcement_id,) in db.query(Announcement.id)
+        .filter(Announcement.created_by == user.id)
+        .all()
+    ]
+    if announcement_ids:
+        db.query(AnnouncementRead).filter(
+            AnnouncementRead.announcement_id.in_(announcement_ids)
+        ).delete(synchronize_session=False)
+        db.query(Announcement).filter(Announcement.id.in_(announcement_ids)).delete(
+            synchronize_session=False
+        )
+    plan_ids = [
+        plan_id for (plan_id,) in db.query(WorkoutPlan.id).filter(WorkoutPlan.user_id == user.id).all()
+    ]
+    if plan_ids:
+        db.query(WorkoutPlanItem).filter(WorkoutPlanItem.plan_id.in_(plan_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(WorkoutPlan).filter(WorkoutPlan.id.in_(plan_ids)).delete(
+            synchronize_session=False
+        )
+    conversation_ids = [
+        conversation_id
+        for (conversation_id,) in db.query(LLMConversation.id).filter(LLMConversation.user_id == user.id).all()
+    ]
+    if conversation_ids:
+        db.query(LLMMessage).filter(LLMMessage.conversation_id.in_(conversation_ids)).delete(
+            synchronize_session=False
+        )
+        db.query(LLMConversation).filter(LLMConversation.id.in_(conversation_ids)).delete(
+            synchronize_session=False
+        )
     db.query(WorkoutHistory).filter(WorkoutHistory.user_id == user.id).delete()
     db.delete(user)
     db.commit()
@@ -106,9 +155,12 @@ def create_history(
 
 
 def list_history(db: Session, user: User, limit: int = 100):
-    query = db.query(WorkoutHistory).order_by(WorkoutHistory.created_at.desc())
-    if user.role != "admin":
-        query = query.filter(WorkoutHistory.user_id == user.id)
+    # 历史数据页统一展示“当前登录用户自己的记录”，管理员也不例外。
+    query = (
+        db.query(WorkoutHistory)
+        .filter(WorkoutHistory.user_id == user.id)
+        .order_by(WorkoutHistory.created_at.desc())
+    )
     query = query.filter(WorkoutHistory.duration_seconds.isnot(None))
     return query.limit(limit).all()
 

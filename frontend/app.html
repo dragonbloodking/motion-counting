@@ -14,6 +14,10 @@
           <div class="brand-subtitle">实时识别与数据分析看板</div>
         </div>
         <div class="topbar-actions">
+          <button class="btn ghost notice-btn" id="btn-notice" type="button">
+            公告
+            <span class="notice-badge hidden" id="notice-badge">0</span>
+          </button>
           <div class="status" id="status">未连接</div>
           <div class="user-avatar" id="user-avatar">头像</div>
           <div class="user-pill" id="user-pill">未登录</div>
@@ -21,16 +25,21 @@
         </div>
       </header>
 
-      <nav class="tabs">
-        <button class="tab-btn active" data-tab="detect">实时识别</button>
-        <button class="tab-btn" data-tab="upload">数据录入</button>
-        <button class="tab-btn" data-tab="history">历史数据</button>
-        <button class="tab-btn" data-tab="community">社区互动</button>
-        <button class="tab-btn" data-tab="profile">个人中心</button>
-        <button class="tab-btn" data-tab="users" id="tab-users-btn">用户管理</button>
-      </nav>
+      <div class="app-shell">
+        <nav class="tabs tabs-side">
+          <button class="tab-btn active" data-tab="detect">实时识别</button>
+          <button class="tab-btn" data-tab="upload">数据录入</button>
+          <button class="tab-btn" data-tab="plans">我的计划</button>
+          <button class="tab-btn" data-tab="history">历史数据</button>
+          <button class="tab-btn" data-tab="leaderboard">排行榜</button>
+          <button class="tab-btn" data-tab="community">社区互动</button>
+          <button class="tab-btn" data-tab="coach">AI教练</button>
+          <button class="tab-btn" data-tab="profile">个人中心</button>
+          <button class="tab-btn" data-tab="users" id="tab-users-btn">用户管理</button>
+          <div class="tabs-side-slogan">Keep Moving, Keep Growing.</div>
+        </nav>
 
-      <main class="tab-container">
+        <main class="tab-container">
         <section id="tab-detect" class="tab-content active">
           <div class="workspace">
             <section class="stage" data-animate>
@@ -162,6 +171,39 @@
           </div>
         </section>
 
+        <section id="tab-leaderboard" class="tab-content">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>训练排行榜</h2>
+              <div class="chart-actions">
+                <button class="btn ghost small active" id="leaderboard-week" type="button">周榜</button>
+                <button class="btn ghost small" id="leaderboard-month" type="button">月榜</button>
+                <button class="btn ghost small" id="leaderboard-all" type="button">总榜</button>
+              </div>
+            </div>
+            <div class="panel-body leaderboard-body">
+              <div class="leaderboard-me-card" id="leaderboard-me-card">
+                <div class="leaderboard-me-title">我的排名</div>
+                <div class="leaderboard-me-grid">
+                  <div class="leaderboard-me-item">
+                    <span class="leaderboard-me-label">名次</span>
+                    <span class="leaderboard-me-value" id="leaderboard-me-rank">--</span>
+                  </div>
+                  <div class="leaderboard-me-item">
+                    <span class="leaderboard-me-label">总次数</span>
+                    <span class="leaderboard-me-value" id="leaderboard-me-count">0</span>
+                  </div>
+                  <div class="leaderboard-me-item">
+                    <span class="leaderboard-me-label">最近训练</span>
+                    <span class="leaderboard-me-value small" id="leaderboard-me-time">--</span>
+                  </div>
+                </div>
+              </div>
+              <div class="leaderboard-list" id="leaderboard-list"></div>
+            </div>
+          </div>
+        </section>
+
         <section id="tab-community" class="tab-content">
           <div class="community-layout">
             <aside class="community-side">
@@ -219,6 +261,47 @@
           </div>
         </section>
 
+        <section id="tab-coach" class="tab-content">
+          <div class="coach-layout">
+            <aside class="panel coach-sidebar">
+              <div class="panel-head">
+                <h2>会话列表</h2>
+                <button class="btn small primary" id="btn-coach-new" type="button">新建会话</button>
+              </div>
+              <div class="panel-body">
+                <div class="coach-conv-list" id="coach-conv-list"></div>
+              </div>
+            </aside>
+
+            <div class="panel coach-chat-panel">
+              <div class="panel-head">
+                <h2>AI教练聊天</h2>
+                <div class="coach-chat-actions">
+                  <button class="btn ghost small" id="btn-coach-refresh" type="button">刷新</button>
+                  <button class="btn ghost small" id="btn-coach-stop" type="button">停止生成</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="coach-chat">
+                  <div class="coach-message-list" id="coach-message-list"></div>
+                  <div class="coach-input-wrap">
+                    <textarea
+                      id="coach-input"
+                      rows="3"
+                      maxlength="1200"
+                      placeholder="请输入你的训练问题，例如：根据我最近训练情况，给我安排下周计划。"
+                    ></textarea>
+                    <div class="coach-input-actions">
+                      <div class="coach-message" id="coach-status">请选择或新建会话后开始聊天</div>
+                      <button class="btn primary" id="btn-coach-send" type="button">发送</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section id="tab-upload" class="tab-content">
           <div class="upload-layout">
             <div class="panel">
@@ -253,6 +336,92 @@
                     <button class="btn primary" id="btn-manual-save" type="button">同步到历史数据</button>
                     <div class="upload-message" id="manual-message"></div>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-plans" class="tab-content">
+          <div class="plans-layout">
+            <div class="plans-main">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2>计划编辑器</h2>
+                </div>
+                <div class="panel-body">
+                  <div class="plan-editor">
+                    <input type="hidden" id="plan-id" />
+                    <div class="plan-grid">
+                      <label>
+                        <span>计划名称</span>
+                        <input type="text" id="plan-name" maxlength="40" placeholder="例如：本周力量提升计划" />
+                      </label>
+                      <label>
+                        <span>周起始日</span>
+                        <select id="plan-week-start">
+                          <option value="0">周一</option>
+                          <option value="1">周二</option>
+                          <option value="2">周三</option>
+                          <option value="3">周四</option>
+                          <option value="4">周五</option>
+                          <option value="5">周六</option>
+                          <option value="6">周日</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div class="plan-add-row">
+                      <label>
+                        <span>动作</span>
+                        <select id="plan-item-motion"></select>
+                      </label>
+                      <label>
+                        <span>目标次数</span>
+                        <input type="number" id="plan-item-target" min="1" placeholder="例如 120" />
+                      </label>
+                      <button class="btn ghost" id="btn-plan-add-item" type="button">添加动作</button>
+                    </div>
+
+                    <div class="plan-items" id="plan-items"></div>
+
+                    <div class="plan-actions">
+                      <button class="btn ghost" id="btn-plan-new" type="button">新建计划</button>
+                      <button class="btn primary" id="btn-plan-save" type="button">保存计划</button>
+                      <button class="btn" id="btn-plan-activate" type="button">设为激活</button>
+                      <button class="btn ghost" id="btn-plan-delete" type="button">删除计划</button>
+                      <button class="btn ghost" id="btn-plan-refresh" type="button">刷新</button>
+                    </div>
+                    <div class="plan-message" id="plan-message"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h2>我的计划列表</h2>
+                </div>
+                <div class="panel-body">
+                  <div class="plan-list" id="plan-list"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel plan-progress-panel">
+              <div class="panel-head">
+                <h2>本周进度看板</h2>
+              </div>
+              <div class="panel-body">
+                <div class="plan-progress">
+                  <div class="plan-progress-summary">
+                    <div class="plan-progress-rate" id="plan-total-rate">0%</div>
+                    <div class="plan-progress-text" id="plan-total-text">本周总完成率</div>
+                  </div>
+                  <div class="plan-progress-bar">
+                    <div class="plan-progress-fill" id="plan-progress-fill"></div>
+                  </div>
+                  <div class="plan-week-range" id="plan-week-range">本周范围：--</div>
+                  <div class="plan-progress-items" id="plan-progress-items"></div>
                 </div>
               </div>
             </div>
@@ -386,7 +555,45 @@
               </div>
             </div>
           </section>
-      </main>
+        </main>
+      </div>
+
+      <div class="notice-backdrop hidden" id="notice-backdrop"></div>
+      <aside class="notice-drawer hidden" id="notice-drawer">
+        <div class="notice-drawer-head">
+          <div class="notice-drawer-title">公告中心</div>
+          <button class="btn ghost small" id="btn-notice-close" type="button">关闭</button>
+        </div>
+
+        <div class="notice-mode-tabs hidden" id="notice-mode-tabs">
+          <button class="btn ghost small active" id="notice-mode-inbox" type="button">收件箱</button>
+          <button class="btn ghost small" id="notice-mode-manage" type="button">公告管理</button>
+        </div>
+
+        <section class="notice-panel" id="notice-panel-inbox">
+          <div class="notice-toolbar">
+            <button class="btn ghost small active" id="notice-filter-all" type="button">全部</button>
+            <button class="btn ghost small" id="notice-filter-unread" type="button">未读</button>
+            <button class="btn ghost small" id="btn-notice-refresh" type="button">刷新</button>
+          </div>
+          <div class="notice-message" id="notice-message"></div>
+          <div class="notice-list" id="notice-list"></div>
+        </section>
+
+        <section class="notice-panel hidden" id="notice-panel-manage">
+          <div class="notice-admin-form">
+            <input type="text" id="notice-title-input" placeholder="公告标题" />
+            <textarea id="notice-content-input" rows="5" maxlength="1000" placeholder="公告内容"></textarea>
+            <div class="notice-admin-actions">
+              <button class="btn primary small" id="btn-notice-save-draft" type="button">保存草稿</button>
+              <button class="btn small" id="btn-notice-save-publish" type="button">保存并发布</button>
+              <button class="btn ghost small" id="btn-notice-clear" type="button">清空</button>
+            </div>
+            <div class="notice-message" id="notice-admin-message"></div>
+          </div>
+          <div class="notice-manage-list" id="notice-manage-list"></div>
+        </section>
+      </aside>
     </section>
 
     <canvas id="capture-canvas"></canvas>
